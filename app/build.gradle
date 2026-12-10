@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace 'com.zenflip.focus'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId "com.zenflip.focus"
-        minSdk 26
-        targetSdk 34
-        versionCode 8
-        versionName "5.2.0"
+        minSdk 24
+        targetSdk 35
+        versionCode 9
+        versionName "5.2.1"
     }
 
     signingConfigs {
@@ -21,8 +21,14 @@ android {
                 storeFile ksFile
                 storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS")
-                keyPassword System.getenv("KEYSTORE_PASSWORD")
+                keyPassword(System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD"))
+                v1SigningEnabled true
+                v2SigningEnabled true
             }
+        }
+        debug {
+            v1SigningEnabled true
+            v2SigningEnabled true
         }
     }
 
@@ -31,6 +37,12 @@ android {
             minifyEnabled false
             signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
