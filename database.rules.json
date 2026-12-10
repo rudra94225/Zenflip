@@ -1,0 +1,64 @@
+{
+  "rules": {
+    "usernames": {
+      "$usernameKey": {
+        ".read": "auth != null && $usernameKey.matches(/^[a-z0-9]{3,24}$/)",
+        ".write": "auth != null && $usernameKey.matches(/^[a-z0-9]{3,24}$/) && ((!newData.exists() && data.exists() && data.child('ownerUid').val() == auth.uid) || (newData.exists() && (!data.exists() || data.child('accountKey').val() == newData.child('accountKey').val())))",
+        ".validate": "!newData.exists() || (!newData.hasChild('email') && newData.hasChildren(['accountKey', 'displayName', 'ownerUid', 'claimedAtEpoch']) && newData.child('accountKey').isString() && newData.child('accountKey').val().matches(/^[a-f0-9]{24}$/) && newData.child('displayName').isString() && newData.child('displayName').val().length >= 3 && newData.child('displayName').val().length <= 24 && !newData.child('displayName').val().matches(/.*@.*/) && newData.child('ownerUid').val() == auth.uid && newData.child('claimedAtEpoch').isNumber())"
+      }
+    },
+    "payment_receipts": {
+      ".read": "auth != null",
+      ".indexOn": ["receivedAtMillis"],
+      "$receiptId": {
+        ".write": false,
+        "claimedBy": {
+          ".write": "auth != null && !data.exists() && newData.isString() && newData.val().matches(/^[a-f0-9]{24}$/)"
+        }
+      }
+    },
+    "pending_support_intents": {
+      "$refCode": {
+        ".read": "auth != null && $refCode.matches(/^ZF[A-Z0-9]{4,8}$/)",
+        ".write": "auth != null && $refCode.matches(/^ZF[A-Z0-9]{4,8}$/)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['accountKey', 'amountInr', 'createdAtMillis']) && newData.child('accountKey').isString() && newData.child('accountKey').val().matches(/^[a-f0-9]{24}$/) && newData.child('amountInr').isNumber() && newData.child('amountInr').val() >= 10 && newData.child('amountInr').val() <= 100 && newData.child('createdAtMillis').isNumber())"
+      }
+    },
+    "users": {
+      "$accountKey": {
+        ".read": "auth != null && $accountKey.matches(/^[a-f0-9]{24}$/)",
+        "verified_support": {
+          ".write": false
+        },
+        "profile": {
+          ".write": "auth != null && $accountKey.matches(/^[a-f0-9]{24}$/)",
+          ".validate": "!newData.hasChild('email') && newData.hasChildren(['profileId', 'name', 'exam', 'ghostMode', 'updatedAtEpoch']) && newData.child('profileId').isString() && newData.child('profileId').val().length >= 3 && newData.child('profileId').val().length <= 16 && newData.child('name').isString() && newData.child('name').val().length >= 3 && newData.child('name').val().length <= 24 && !newData.child('name').val().matches(/.*@.*/) && newData.child('exam').isString() && newData.child('exam').val().length <= 24 && newData.child('ghostMode').isBoolean() && newData.child('updatedAtEpoch').isNumber()"
+        },
+        "settings": {
+          ".write": "auth != null && $accountKey.matches(/^[a-f0-9]{24}$/)",
+          ".validate": "newData.hasChildren(['timerPresetSeconds', 'isTimerMode', 'alwaysActive', 'blockShorts', 'blockReels', 'ytStudyMode', 'updatedAtEpoch']) && newData.child('timerPresetSeconds').isNumber() && newData.child('timerPresetSeconds').val() >= 60 && newData.child('timerPresetSeconds').val() <= 86400 && newData.child('isTimerMode').isBoolean() && newData.child('alwaysActive').isBoolean() && newData.child('blockShorts').isBoolean() && newData.child('blockReels').isBoolean() && newData.child('ytStudyMode').isBoolean() && newData.child('updatedAtEpoch').isNumber()"
+        },
+        "daily": {
+          "$date": {
+            ".write": "auth != null && $accountKey.matches(/^[a-f0-9]{24}$/) && $date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+            "todaySeconds": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 86400"
+            },
+            "lastUpdatedEpoch": {
+              ".validate": "newData.isNumber()"
+            }
+          }
+        }
+      }
+    },
+    "app_challengers": {
+      ".read": "auth != null",
+      "$date": {
+        "$accountKey": {
+          ".write": "auth != null && $accountKey.matches(/^[a-f0-9]{24}$/) && $date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)",
+          ".validate": "!newData.exists() || (!newData.hasChild('email') && newData.hasChildren(['accountKey', 'profileId', 'name', 'exam', 'source', 'todaySeconds', 'isLive', 'lastUpdatedEpoch']) && newData.child('accountKey').val() == $accountKey && newData.child('profileId').isString() && newData.child('profileId').val().length >= 3 && newData.child('profileId').val().length <= 16 && newData.child('name').isString() && newData.child('name').val().length >= 3 && newData.child('name').val().length <= 24 && !newData.child('name').val().matches(/.*@.*/) && newData.child('exam').isString() && newData.child('exam').val().length <= 24 && newData.child('source').val() == 'app' && newData.child('todaySeconds').isNumber() && newData.child('todaySeconds').val() >= 0 && newData.child('todaySeconds').val() <= 86400 && newData.child('isLive').isBoolean() && newData.child('lastUpdatedEpoch').isNumber())"
+        }
+      }
+    }
+  }
+}
