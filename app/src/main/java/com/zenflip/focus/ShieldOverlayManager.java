@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -52,16 +53,25 @@ public class ShieldOverlayManager {
         }
 
         try {
-            AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build();
-            transientFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(attrs)
-                    .setWillPauseWhenDucked(true)
-                    .setOnAudioFocusChangeListener(focusChange -> {})
-                    .build();
-            audioManager.requestAudioFocus(transientFocusRequest);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build();
+                transientFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                        .setAudioAttributes(attrs)
+                        .setWillPauseWhenDucked(true)
+                        .setOnAudioFocusChangeListener(focusChange -> {})
+                        .build();
+                audioManager.requestAudioFocus(transientFocusRequest);
+            } else {
+                @SuppressWarnings("deprecation")
+                int ignoredRes = audioManager.requestAudioFocus(
+                        focusChange -> {},
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                );
+            }
         } catch (Exception ignored) {
         }
     }
@@ -69,7 +79,9 @@ public class ShieldOverlayManager {
     public void releaseAudioFocus() {
         if (audioManager != null && transientFocusRequest != null) {
             try {
-                audioManager.abandonAudioFocusRequest(transientFocusRequest);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    audioManager.abandonAudioFocusRequest(transientFocusRequest);
+                }
             } catch (Exception ignored) {
             }
             transientFocusRequest = null;
@@ -104,7 +116,7 @@ public class ShieldOverlayManager {
             WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY : WindowManager.LayoutParams.TYPE_PHONE,
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_FULLSCREEN
                             | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,

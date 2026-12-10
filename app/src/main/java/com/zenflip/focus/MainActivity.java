@@ -249,7 +249,7 @@ public class MainActivity extends AppCompatActivity {
         ContextCompat.registerReceiver(this, timerReceiver, tickFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
 
         IntentFilter batFilter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
-        registerReceiver(batteryReceiver, batFilter);
+        ContextCompat.registerReceiver(this, batteryReceiver, batFilter, ContextCompat.RECEIVER_EXPORTED);
 
         updateDateAndDay();
         boolean running = prefs.isSessionRunning();

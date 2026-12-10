@@ -378,15 +378,17 @@ public class FocusTimerService extends Service {
     }
 
     private void createNotificationChannel() {
-        NotificationChannel ch = new NotificationChannel(
-                CHANNEL_ID,
-                "ZenFlip Focus Session",
-                NotificationManager.IMPORTANCE_LOW
-        );
-        ch.setShowBadge(false);
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) {
-            nm.createNotificationChannel(ch);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel ch = new NotificationChannel(
+                    CHANNEL_ID,
+                    "ZenFlip Focus Session",
+                    NotificationManager.IMPORTANCE_LOW
+            );
+            ch.setShowBadge(false);
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.createNotificationChannel(ch);
+            }
         }
     }
 

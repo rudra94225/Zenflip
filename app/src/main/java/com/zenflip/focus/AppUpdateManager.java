@@ -1016,6 +1016,9 @@ public class AppUpdateManager {
     // ==================== IN-PLACE FILEPROVIDER INSTALLER ====================
 
     public boolean canRequestPackageInstalls() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return true;
+        }
         try {
             return appContext.getPackageManager().canRequestPackageInstalls();
         } catch (Exception e) {
@@ -1035,9 +1038,13 @@ public class AppUpdateManager {
         if (activity == null) return;
         waitingForInstallPermission = true;
         try {
-            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + activity.getPackageName()));
-            activity.startActivity(intent);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName()));
+                activity.startActivity(intent);
+            } else {
+                activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+            }
         } catch (Exception e) {
             Intent fallback = new Intent(Settings.ACTION_SECURITY_SETTINGS);
             activity.startActivity(fallback);
