@@ -25,13 +25,43 @@
         <item name="android:background">@android:color/transparent</item>
     </style>
 
+    <style name="Widget.ZenFlip.DialogButton.Positive" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/accent_white</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+
+    <style name="Widget.ZenFlip.DialogButton.Negative" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/seconds_silver</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+
+    <style name="Widget.ZenFlip.DialogButton.Neutral" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/accent_emerald</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.08</item>
+        <item name="android:textAllCaps">true</item>
+    </style>
+
     <style name="Theme.ZenFlip.Dialog" parent="Theme.AppCompat.Dialog.Alert">
         <item name="android:background">@android:color/transparent</item>
         <item name="android:windowBackground">@drawable/bg_glass_elevated</item>
         <item name="colorAccent">@color/accent_white</item>
+        <item name="android:colorAccent">@color/accent_white</item>
         <item name="colorPrimary">@color/accent_white</item>
+        <item name="android:colorPrimary">@color/accent_white</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorAlertDialogListItem">@color/text_primary</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.ZenFlip.DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.ZenFlip.DialogButton.Negative</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.ZenFlip.DialogButton.Neutral</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.ZenFlip.DialogButton.Positive</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/Widget.ZenFlip.DialogButton.Negative</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/Widget.ZenFlip.DialogButton.Neutral</item>
     </style>
 
     <style name="Theme.ZenFlip.FullScreenDialog" parent="Theme.Material3.Dark.NoActionBar">
