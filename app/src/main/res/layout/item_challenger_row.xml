@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="7dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="12dp"
+    android:background="@drawable/bg_amoled_card"
+    android:orientation="horizontal"
+    android:gravity="center_vertical">
+
+    <TextView
+        android:id="@+id/tvRankPos"
+        android:layout_width="38dp"
+        android:layout_height="wrap_content"
+        android:text="#1"
+        android:textSize="13.5sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/text_secondary" />
+
+    <View
+        android:id="@+id/viewStatusDot"
+        android:layout_width="8dp"
+        android:layout_height="8dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/bg_live_dot" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvChallengerName"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Aarav_M"
+            android:textSize="14.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvChallengerExam"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Boards"
+                android:textSize="10.5sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/tvChallengerTag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp"
+                android:text="STUDYING"
+                android:textSize="9sp"
+                android:letterSpacing="0.08"
+                android:textStyle="bold"
+                android:textColor="@color/accent_emerald"
+                android:background="@drawable/bg_badge_emerald" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvChallengerTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="2h 15m"
+        android:textSize="14.5sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif-condensed"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/digit_silver" />
+</LinearLayout>

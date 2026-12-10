@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/supportPromptScrim"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/scrim_modal"
+    android:padding="22dp">
+
+    <LinearLayout
+        android:id="@+id/supportPromptCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_glass_elevated"
+        android:elevation="16dp"
+        android:orientation="vertical"
+        android:gravity="center_horizontal"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="22dp">
+
+        <FrameLayout
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_icon_tile">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_gravity="center"
+                android:contentDescription="Support developer"
+                android:src="@drawable/ic_support_heart" />
+        </FrameLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:background="@drawable/bg_badge_neutral"
+            android:text="AD-FREE  •  INDIE BUILT"
+            android:textSize="9.5sp"
+            android:letterSpacing="0.18"
+            android:textStyle="bold"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="Enjoying ZenFlip?"
+            android:textSize="23sp"
+            android:letterSpacing="-0.02"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="ZenFlip is built independently with zero ads or trackers. If it's helping your study sessions, would you like to support the developer with ₹10 – ₹100?"
+            android:textSize="13sp"
+            android:lineSpacingExtra="4dp"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/btnSupportPromptAgree"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="20dp"
+            android:gravity="center"
+            android:fontFeatureSettings="tnum"
+            android:text="CHOOSE AMOUNT (₹10–₹100)"
+            android:textSize="12sp"
+            android:letterSpacing="0.16"
+            android:textStyle="bold"
+            android:textColor="@color/bg_amoled"
+            android:background="@drawable/bg_white_pill" />
+
+        <TextView
+            android:id="@+id/btnSupportPromptDecline"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="No Thanks"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_secondary" />
+    </LinearLayout>
+</FrameLayout>

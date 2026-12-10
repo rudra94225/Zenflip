@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/supportPageRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_amoled"
+    android:orientation="vertical"
+    android:paddingStart="20dp"
+    android:paddingEnd="20dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="18dp">
+
+    <!-- Top Navigation Header -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="SUPPORT DEVELOPER"
+            android:textSize="10.5sp"
+            android:letterSpacing="0.22"
+            android:textStyle="bold"
+            android:textColor="@color/text_secondary" />
+
+        <TextView
+            android:id="@+id/btnSupportClose"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:gravity="center"
+            android:text="CLOSE"
+            android:textSize="10sp"
+            android:letterSpacing="0.14"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            android:background="@drawable/bg_ghost_pill" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="14dp"
+        android:scrollbars="none"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:id="@+id/supportPageCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:background="@drawable/bg_glass_elevated"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
+            android:paddingTop="22dp"
+            android:paddingBottom="22dp">
+
+            <TextView
+                android:id="@+id/tvSupportTierBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="5dp"
+                android:paddingBottom="5dp"
+                android:background="@drawable/bg_badge_emerald"
+                android:fontFeatureSettings="tnum"
+                android:text="HIDES SUPPORT PROMPTS FOR 5 MONTHS"
+                android:textSize="9.5sp"
+                android:letterSpacing="0.13"
+                android:textStyle="bold"
+                android:textColor="@color/accent_emerald" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:text="Fuel ZenFlip"
+                android:textSize="24sp"
+                android:letterSpacing="-0.02"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:gravity="center"
+                android:text="₹10–₹50 hides for 5 months  •  ₹60–₹80 for 8 months  •  ₹90–₹100 for 1.5 years. Verified automatically once payment arrives."
+                android:textSize="11.5sp"
+                android:lineSpacingExtra="3dp"
+                android:textColor="@color/text_secondary" />
+
+            <!-- Typed Amount Input + 3 Quick Presets (₹10, ₹50, ₹100) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp"
+                android:background="@drawable/bg_amoled_card"
+                android:orientation="vertical"
+                android:gravity="center_horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="ENTER AMOUNT (₹10 – ₹100)"
+                    android:textSize="9.5sp"
+                    android:letterSpacing="0.18"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_muted" />
+
+                <LinearLayout
+                    android:id="@+id/supportAmountInputBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="54dp"
+                    android:layout_marginTop="10dp"
+                    android:paddingStart="18dp"
+                    android:paddingEnd="18dp"
+                    android:background="@drawable/bg_input_glass"
+                    android:orientation="horizontal"
+                    android:gravity="center">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="₹"
+                        android:textSize="24sp"
+                        android:fontFamily="sans-serif-condensed"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_secondary" />
+
+                    <EditText
+                        android:id="@+id/etSupportAmount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:minWidth="86dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@android:color/transparent"
+                        android:gravity="center"
+                        android:hint="10"
+                        android:inputType="number"
+                        android:imeOptions="actionDone"
+                        android:maxLength="3"
+                        android:singleLine="true"
+                        android:fontFamily="sans-serif-condensed"
+                        android:fontFeatureSettings="tnum"
+                        android:text="10"
+                        android:textSize="28sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:text="INR"
+                        android:textSize="12sp"
+                        android:letterSpacing="0.14"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_muted" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvAmountValidationError"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="Enter any amount between ₹10 and ₹100"
+                    android:textSize="11sp"
+                    android:textColor="@color/accent_rose"
+                    android:visibility="gone" />
+
+                <!-- Strictly 3 Quick Buttons: ₹10, ₹50, ₹100 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnQuickAmount10"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="8dp"
+                        android:gravity="center"
+                        android:fontFamily="sans-serif-condensed"
+                        android:fontFeatureSettings="tnum"
+                        android:text="₹10"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/bg_amoled"
+                        android:background="@drawable/bg_chip_active" />
+
+                    <TextView
+                        android:id="@+id/btnQuickAmount50"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="8dp"
+                        android:gravity="center"
+                        android:fontFamily="sans-serif-condensed"
+                        android:fontFeatureSettings="tnum"
+                        android:text="₹50"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_secondary"
+                        android:background="@drawable/bg_chip_dark" />
+
+                    <TextView
+                        android:id="@+id/btnQuickAmount100"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:fontFamily="sans-serif-condensed"
+                        android:fontFeatureSettings="tnum"
+                        android:text="₹100"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_secondary"
+                        android:background="@drawable/bg_chip_dark" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Primary Instant UPI App Redirect CTA -->
+            <TextView
+                android:id="@+id/btnPayViaUpiApp"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:fontFeatureSettings="tnum"
+                android:text="PAY  ₹10  VIA UPI APP"
+                android:textSize="12.5sp"
+                android:letterSpacing="0.15"
+                android:textStyle="bold"
+                android:textColor="@color/bg_amoled"
+                android:background="@drawable/bg_white_pill" />
+
+            <!-- Live Anti-Cheat Verification Status Panel (Shown ONLY after payment is initiated) -->
+            <LinearLayout
+                android:id="@+id/supportVerifyStatusCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="11dp"
+                android:paddingBottom="11dp"
+                android:background="@drawable/bg_badge_emerald"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:visibility="gone">
+
+                <View
+                    android:id="@+id/viewVerifyPulseDot"
+                    android:layout_width="8dp"
+                    android:layout_height="8dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_live_dot" />
+
+                <TextView
+                    android:id="@+id/tvSupportVerifyStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFeatureSettings="tnum"
+                    android:text="Waiting for real payment confirmation..."
+                    android:textSize="11.5sp"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/accent_emerald" />
+            </LinearLayout>
+
+            <!-- Concentric QR Code Fallback Frame -->
+            <FrameLayout
+                android:layout_width="176dp"
+                android:layout_height="176dp"
+                android:layout_marginTop="16dp"
+                android:padding="10dp"
+                android:background="@drawable/bg_amoled_card">
+
+                <ImageView
+                    android:id="@+id/ivDevUpiQr"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Developer UPI QR Code"
+                    android:src="@drawable/dev_upi_qr" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvSupportUpiIdHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="7860794225@fam  •  Rudra Pratap"
+                android:textSize="11.5sp"
+                android:textColor="@color/text_muted" />
+
+            <!-- Optional QR-Scan One-Time Receipt Check -->
+            <TextView
+                android:id="@+id/btnVerifyQrPayment"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="Paid by scanning QR? Verify Receipt"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_secondary" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

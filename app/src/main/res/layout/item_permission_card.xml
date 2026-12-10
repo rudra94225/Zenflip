@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="10dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="14dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp"
+    android:background="@drawable/bg_amoled_card"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:clickable="true"
+    android:focusable="true">
+
+    <FrameLayout
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/bg_icon_tile">
+
+        <ImageView
+            android:id="@+id/ivPermIcon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:contentDescription="Permission icon"
+            android:src="@drawable/ic_perm_shield" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="10dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/tvPermEssentialTag"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ESSENTIAL"
+            android:textSize="9sp"
+            android:letterSpacing="0.16"
+            android:textStyle="bold"
+            android:textColor="@color/accent_amber" />
+
+        <TextView
+            android:id="@+id/tvPermTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Focus Shield Engine"
+            android:textSize="14.5sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary" />
+
+        <TextView
+            android:id="@+id/tvPermDesc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="Blocks Shorts, Reels and distracting apps privately on-device."
+            android:textSize="11.5sp"
+            android:lineSpacingExtra="2dp"
+            android:textColor="@color/text_secondary" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvPermActionPill"
+        android:layout_width="wrap_content"
+        android:layout_height="32dp"
+        android:minWidth="76dp"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:gravity="center"
+        android:text="Enable"
+        android:textSize="11sp"
+        android:letterSpacing="0.04"
+        android:textStyle="bold"
+        android:textColor="@color/bg_amoled"
+        android:background="@drawable/bg_white_pill" />
+</LinearLayout>

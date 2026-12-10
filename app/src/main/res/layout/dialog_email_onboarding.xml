@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/onboardingRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_amoled"
+    android:padding="20dp">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:scrollbars="none"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:id="@+id/onboardingCardContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_glass_elevated"
+            android:orientation="vertical"
+            android:padding="24dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:background="@drawable/bg_badge_neutral"
+                android:text="STEP 1 OF 3  •  CLOUD SAVE"
+                android:textSize="9.5sp"
+                android:letterSpacing="0.18"
+                android:textStyle="bold"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Set Up Your Profile"
+                android:textSize="26sp"
+                android:letterSpacing="-0.02"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Link your private email for automatic cloud restore and choose a unique handle for Challengers."
+                android:textSize="13sp"
+                android:lineSpacingExtra="4dp"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:text="EMAIL ADDRESS (PRIVATE)"
+                android:textSize="10sp"
+                android:letterSpacing="0.16"
+                android:textStyle="bold"
+                android:textColor="@color/text_muted" />
+
+            <EditText
+                android:id="@+id/etOnboardingEmail"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="7dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:hint="you@example.com"
+                android:inputType="textEmailAddress"
+                android:imeOptions="actionNext"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="14sp"
+                android:background="@drawable/bg_input_glass" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="Hashed locally—never shown to other users or stored in plaintext."
+                android:textSize="11sp"
+                android:textColor="@color/text_muted" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:text="UNIQUE USERNAME (PUBLIC)"
+                android:textSize="10sp"
+                android:letterSpacing="0.16"
+                android:textStyle="bold"
+                android:textColor="@color/text_muted" />
+
+            <EditText
+                android:id="@+id/etOnboardingUsername"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="7dp"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:hint="e.g. Ayush_12 or ScholarX"
+                android:inputType="textPersonName|textNoSuggestions"
+                android:imeOptions="actionDone"
+                android:maxLength="24"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textSize="14sp"
+                android:background="@drawable/bg_input_glass" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="3–24 characters. Globally unique across all scholars."
+                android:textSize="11sp"
+                android:textColor="@color/text_muted" />
+
+            <TextView
+                android:id="@+id/tvOnboardingError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:background="@drawable/bg_badge_rose"
+                android:text="Please enter a valid email and unique username."
+                android:textSize="12sp"
+                android:textColor="@color/accent_rose"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvOnboardingStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp"
+                android:background="@drawable/bg_badge_emerald"
+                android:text="Verifying username &amp; restoring cloud save..."
+                android:textSize="12sp"
+                android:textColor="@color/accent_emerald"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnOnboardingContinue"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="20dp"
+                android:gravity="center"
+                android:text="CONTINUE &amp; SYNC"
+                android:textSize="12sp"
+                android:letterSpacing="0.16"
+                android:textStyle="bold"
+                android:textColor="@color/bg_amoled"
+                android:background="@drawable/bg_white_pill" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:text="Returning user? Enter your existing email to restore today's focus time &amp; ID."
+                android:textSize="11sp"
+                android:lineSpacingExtra="2dp"
+                android:textColor="@color/text_muted" />
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>
