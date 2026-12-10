@@ -1,1 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure AMOLED Foundation -->
+    <color name="bg_amoled">#000000</color>
+    <color name="surface_matte">#101217</color>
+    <color name="surface_flip_card">#131418</color>
+    <color name="surface_matte_elevated">#191C24</color>
+    <color name="surface_pill_dark">#14161C</color>
 
+    <!-- Liquid Glass Surfaces & Specular Hairlines -->
+    <color name="glass_fill_top">#E0171920</color>
+    <color name="glass_fill_bottom">#DC0B0C10</color>
+    <color name="glass_elevated_top">#EE1E212B</color>
+    <color name="glass_elevated_bottom">#E8111319</color>
+    <color name="glass_dock_top">#E8191B23</color>
+    <color name="glass_dock_bottom">#E20C0D12</color>
+    <color name="glass_input_bg">#CC0E1016</color>
+    <color name="glass_icon_tile">#1C1F28</color>
+
+    <color name="stroke_subtle">#26FFFFFF</color>
+    <color name="stroke_hairline">#14FFFFFF</color>
+    <color name="stroke_specular_top">#38FFFFFF</color>
+    <color name="stroke_specular_mid">#16FFFFFF</color>
+    <color name="stroke_specular_bottom">#08FFFFFF</color>
+
+    <!-- Editorial Typography -->
+    <color name="digit_silver">#D0D3DB</color>
+    <color name="seconds_silver">#A2A7B4</color>
+    <color name="text_primary">#F5F7FA</color>
+    <color name="text_secondary">#8E94A3</color>
+    <color name="text_muted">#5A6070</color>
+
+    <!-- Expressive Accents & Status Tints -->
+    <color name="accent_white">#F7F8FA</color>
+    <color name="accent_emerald">#34D399</color>
+    <color name="accent_amber">#FBBF24</color>
+    <color name="accent_rose">#F87171</color>
+
+    <color name="emerald_tint">#1F34D399</color>
+    <color name="emerald_stroke">#5234D399</color>
+    <color name="amber_tint">#1FFBBF24</color>
+    <color name="amber_stroke">#4DFBBF24</color>
+    <color name="rose_tint">#1FF87171</color>
+    <color name="rose_stroke">#4DF87171</color>
+
+    <!-- Leaderboard Podium Accents -->
+    <color name="podium_gold">#F5C451</color>
+    <color name="podium_silver">#CDD3DE</color>
+    <color name="podium_bronze">#D69262</color>
+
+    <!-- Spotlight & Modal Scrims -->
+    <color name="scrim_spotlight">#CC000000</color>
+    <color name="scrim_modal">#B3000000</color>
+</resources>

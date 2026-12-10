@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ZenFlip" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/bg_amoled</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorPrimary">@color/accent_white</item>
+        <item name="colorOnPrimary">@color/bg_amoled</item>
+        <item name="colorSecondary">@color/accent_emerald</item>
+        <item name="colorSurface">@color/surface_matte</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOutline">@color/stroke_subtle</item>
+        <item name="bottomSheetDialogTheme">@style/Theme.ZenFlip.BottomSheet</item>
+    </style>
+
+    <style name="Theme.ZenFlip.BottomSheet" parent="Theme.Material3.Dark.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.ZenFlip.BottomSheet</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/surface_matte</item>
+    </style>
+
+    <style name="Widget.ZenFlip.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="android:background">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.ZenFlip.Dialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:background">@android:color/transparent</item>
+        <item name="android:windowBackground">@drawable/bg_glass_elevated</item>
+        <item name="colorAccent">@color/accent_white</item>
+        <item name="colorPrimary">@color/accent_white</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+    </style>
+
+    <style name="Theme.ZenFlip.FullScreenDialog" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/bg_amoled</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+    </style>
+</resources>

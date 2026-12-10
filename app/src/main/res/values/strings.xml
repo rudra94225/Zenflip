@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZenFlip</string>
+    <string name="accessibility_service_label">ZenFlip Focus Shield</string>
+    <string name="accessibility_service_description">Monitors foreground apps to block distractions, Shorts, Reels, daily app limits, and non-study YouTube videos directly on your device.</string>
+</resources>
