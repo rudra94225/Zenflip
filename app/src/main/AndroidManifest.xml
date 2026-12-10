@@ -28,6 +28,8 @@
 
     <application
         android:allowBackup="true"
+        android:extractNativeLibs="true"
+        android:testOnly="false"
         android:icon="@drawable/ic_launcher_zen"
         android:roundIcon="@drawable/ic_launcher_zen"
         android:label="@string/app_name"
