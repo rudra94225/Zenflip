@@ -18,10 +18,44 @@ android {
         release {
             def ksFile = file("zenflip-release.jks")
             if (ksFile.exists()) {
+                def storePass = (System.getenv("KEYSTORE_PASSWORD") ?: "").trim()
+                def aliasName = (System.getenv("KEY_ALIAS") ?: "").trim()
+                def rawKeyPass = (System.getenv("KEY_PASSWORD") ?: "").trim()
+                def resolvedKeyPass = rawKeyPass ?: storePass
+
+                // Automatically pick whichever secret (KEY_PASSWORD or KEYSTORE_PASSWORD) decrypts the private key
+                try {
+                    def ks = java.security.KeyStore.getInstance("JKS")
+                    ksFile.withInputStream { stream ->
+                        ks.load(stream, storePass.toCharArray())
+                    }
+                    if (!aliasName && ks.aliases().hasMoreElements()) {
+                        aliasName = ks.aliases().nextElement()
+                    }
+                    boolean keyDecrypted = false
+                    if (rawKeyPass) {
+                        try {
+                            ks.getKey(aliasName, rawKeyPass.toCharArray())
+                            resolvedKeyPass = rawKeyPass
+                            keyDecrypted = true
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (!keyDecrypted && storePass) {
+                        try {
+                            ks.getKey(aliasName, storePass.toCharArray())
+                            resolvedKeyPass = storePass
+                            keyDecrypted = true
+                        } catch (Exception ignored) {
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+
                 storeFile ksFile
-                storePassword System.getenv("KEYSTORE_PASSWORD")
-                keyAlias System.getenv("KEY_ALIAS")
-                keyPassword(System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD"))
+                storePassword storePass
+                keyAlias aliasName
+                keyPassword resolvedKeyPass
                 v1SigningEnabled true
                 v2SigningEnabled true
             }
