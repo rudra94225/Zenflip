@@ -51,7 +51,7 @@ jobs:
 
       - name: Prepare Release APK and Print Appeal Fingerprints
         run: |
-          APK_NAME="ZenFlip-v5.2.4-b${{ github.run_number }}-signed.apk"
+          APK_NAME="ZenFlip-v5.2.1-b${{ github.run_number }}-signed.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
           echo "=== APK SHA-256 (for Play Protect Appeal) ==="
           sha256sum "$APK_NAME"
@@ -63,13 +63,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ZenFlip-signed-release-apk
-          path: ZenFlip-v5.2.4-b${{ github.run_number }}-signed.apk
+          path: ZenFlip-v5.2.1-b${{ github.run_number }}-signed.apk
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v5.2.4.${{ github.run_number }}
-          name: ZenFlip v5.2.4 (Build ${{ github.run_number }})
+          tag_name: v5.2.1.${{ github.run_number }}
+          name: ZenFlip v5.2.1 (Build ${{ github.run_number }})
           body_path: RELEASE_NOTES.md
-          files: ZenFlip-v5.2.4-b${{ github.run_number }}-signed.apk
+          files: ZenFlip-v5.2.1-b${{ github.run_number }}-signed.apk
           make_latest: true
+          
