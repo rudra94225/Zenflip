@@ -1619,7 +1619,7 @@ public class MainActivity extends AppCompatActivity {
         long myTodaySeconds = prefs.getTodayStudySeconds();
         boolean myLive = prefs.isSessionRunning();
         String myExam = prefs.getUserExam();
-        String myLabel = prefs.getUserNickname() + (prefs.isGhostMode() ? " (Ghost)" : " (You)");
+        String myLabel = prefs.getUserNickname() + " (You)";
         ChallengerEntry localMe = new ChallengerEntry(
                 !myAccountKey.isEmpty() ? myAccountKey : myProfileId,
                 myProfileId,
@@ -1677,6 +1677,32 @@ public class MainActivity extends AppCompatActivity {
         challengerAdapter.submit(merged, nowEpoch);
     }
 
+    private void styleAlertDialogButtons(AlertDialog dialog) {
+        if (dialog == null) return;
+        android.widget.Button pos = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        android.widget.Button neg = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        android.widget.Button neu = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+
+        if (pos != null) {
+            pos.setTextColor(ContextCompat.getColor(this, R.color.accent_white));
+            pos.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            pos.setLetterSpacing(0.08f);
+            ZenMotion.attachSpringPress(pos, 0.94f, true);
+        }
+        if (neg != null) {
+            neg.setTextColor(ContextCompat.getColor(this, R.color.seconds_silver));
+            neg.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            neg.setLetterSpacing(0.08f);
+            ZenMotion.attachSpringPress(neg, 0.94f, true);
+        }
+        if (neu != null) {
+            neu.setTextColor(ContextCompat.getColor(this, R.color.accent_emerald));
+            neu.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            neu.setLetterSpacing(0.08f);
+            ZenMotion.attachSpringPress(neu, 0.94f, true);
+        }
+    }
+
     private void showProfileDialog() {
         float d = getResources().getDisplayMetrics().density;
         LinearLayout container = new LinearLayout(this);
@@ -1709,33 +1735,6 @@ public class MainActivity extends AppCompatActivity {
         tvSwitchEmailLink.setTextColor(ContextCompat.getColor(this, R.color.accent_white));
         tvSwitchEmailLink.setPadding(0, (int) (8 * d), 0, (int) (4 * d));
         cloudHeader.addView(tvSwitchEmailLink);
-
-        TextView tvReplayGuideLink = new TextView(this);
-        tvReplayGuideLink.setText("REPLAY APP GUIDE  →");
-        tvReplayGuideLink.setTextSize(11f);
-        tvReplayGuideLink.setLetterSpacing(0.1f);
-        tvReplayGuideLink.setTextColor(ContextCompat.getColor(this, R.color.accent_emerald));
-        tvReplayGuideLink.setPadding(0, (int) (6 * d), 0, (int) (2 * d));
-        cloudHeader.addView(tvReplayGuideLink);
-
-        TextView tvCheckUpdatesLink = new TextView(this);
-        tvCheckUpdatesLink.setText("CHECK FOR UPDATES  →");
-        tvCheckUpdatesLink.setTextSize(11f);
-        tvCheckUpdatesLink.setLetterSpacing(0.1f);
-        tvCheckUpdatesLink.setTextColor(ContextCompat.getColor(this, R.color.accent_white));
-        tvCheckUpdatesLink.setPadding(0, (int) (8 * d), 0, (int) (2 * d));
-        cloudHeader.addView(tvCheckUpdatesLink);
-
-        TextView tvSupportDevLink = null;
-        if (!SupportDeveloperManager.isSupportHiddenByPayment(prefs)) {
-            tvSupportDevLink = new TextView(this);
-            tvSupportDevLink.setText("SUPPORT DEVELOPER  →");
-            tvSupportDevLink.setTextSize(11f);
-            tvSupportDevLink.setLetterSpacing(0.1f);
-            tvSupportDevLink.setTextColor(ContextCompat.getColor(this, R.color.accent_amber));
-            tvSupportDevLink.setPadding(0, (int) (8 * d), 0, (int) (2 * d));
-            cloudHeader.addView(tvSupportDevLink);
-        }
 
         container.addView(cloudHeader);
 
@@ -1784,15 +1783,6 @@ public class MainActivity extends AppCompatActivity {
         spExam.setLayoutParams(spLp);
         container.addView(spExam);
 
-        SwitchMaterial swGhost = new SwitchMaterial(this);
-        swGhost.setText("Ghost Mode (Hide from public board, keep Cloud Save)");
-        swGhost.setChecked(prefs.isGhostMode());
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        swLp.topMargin = (int) (12 * d);
-        swGhost.setLayoutParams(swLp);
-        container.addView(swGhost);
-
         AlertDialog profileDialog = new AlertDialog.Builder(this, R.style.Theme_ZenFlip_Dialog)
                 .setTitle("Your Challenger ID")
                 .setView(container)
@@ -1809,24 +1799,8 @@ public class MainActivity extends AppCompatActivity {
             showSwitchEmailDialog();
         });
 
-        tvReplayGuideLink.setOnClickListener(v -> {
-            profileDialog.dismiss();
-            uiHandler.postDelayed(this::startSpotlightTutorial, 180L);
-        });
-
-        tvCheckUpdatesLink.setOnClickListener(v -> {
-            profileDialog.dismiss();
-            uiHandler.postDelayed(() -> checkForAppUpdateInBackground(true), 180L);
-        });
-
-        if (tvSupportDevLink != null) {
-            tvSupportDevLink.setOnClickListener(v -> {
-                profileDialog.dismiss();
-                uiHandler.postDelayed(this::showSupportDeveloperPage, 180L);
-            });
-        }
-
         profileDialog.setOnShowListener(dlg -> {
+            styleAlertDialogButtons(profileDialog);
             android.widget.Button btnSave = profileDialog.getButton(AlertDialog.BUTTON_POSITIVE);
             btnSave.setOnClickListener(v -> {
                 String candidateName = AccountIdentity.cleanDisplayUsername(etNick.getText().toString());
@@ -1846,7 +1820,6 @@ public class MainActivity extends AppCompatActivity {
                         etProfileId.getText().toString(),
                         candidateName,
                         USER_EXAMS[spExam.getSelectedItemPosition()],
-                        swGhost.isChecked(),
                         (success, usernameTaken, msg) -> {
                             if (isFinishing() || isDestroyed()) return;
                             if (!success) {
@@ -1924,6 +1897,7 @@ public class MainActivity extends AppCompatActivity {
         switchDialog.setOnDismissListener(dlg -> LiquidGlassHelper.setBackdropBlur(rootContainer, false, 0f));
 
         switchDialog.setOnShowListener(dlg -> {
+            styleAlertDialogButtons(switchDialog);
             android.widget.Button btnSwitch = switchDialog.getButton(AlertDialog.BUTTON_POSITIVE);
             btnSwitch.setOnClickListener(v -> {
                 String norm = AccountIdentity.normalizeEmail(etNewEmail.getText().toString());
@@ -2014,6 +1988,7 @@ public class MainActivity extends AppCompatActivity {
 
         LiquidGlassHelper.setBackdropBlur(rootContainer, true, 10f);
         fbDialog.setOnDismissListener(dlg -> LiquidGlassHelper.setBackdropBlur(rootContainer, false, 0f));
+        fbDialog.setOnShowListener(dlg -> styleAlertDialogButtons(fbDialog));
         fbDialog.show();
     }
 

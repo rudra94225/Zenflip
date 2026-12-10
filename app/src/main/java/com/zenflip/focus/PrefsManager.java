@@ -100,6 +100,21 @@ public class PrefsManager {
 
     public PrefsManager(Context context) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        clearLegacyGhostModeIfEnabled();
+    }
+
+    /**
+     * Ghost Mode was removed: immediately force-disables it for any existing user who had it enabled
+     * and marks their profile dirty so Firebase RTDB and the public Challengers board heal automatically.
+     */
+    public synchronized void clearLegacyGhostModeIfEnabled() {
+        if (prefs.getBoolean(KEY_GHOST_MODE, false)) {
+            prefs.edit()
+                    .putBoolean(KEY_GHOST_MODE, false)
+                    .putBoolean(KEY_PROFILE_DIRTY, true)
+                    .putLong(KEY_PROFILE_UPDATED_EPOCH, System.currentTimeMillis() / 1000L)
+                    .apply();
+        }
     }
 
     public static String getTodayIstKey() {
@@ -345,7 +360,7 @@ public class PrefsManager {
     // ==================== CLOUD PROFILE & SETTINGS MERGE HELPERS ====================
 
     public synchronized void applyCloudProfile(String profileId, String name, String exam,
-                                               boolean ghostMode, long updatedAtEpoch,
+                                               boolean remoteWasGhost, long updatedAtEpoch,
                                                boolean keepLocalUsername) {
         SharedPreferences.Editor ed = prefs.edit();
         if (profileId != null && !profileId.trim().isEmpty()) {
@@ -360,8 +375,9 @@ public class PrefsManager {
         if (exam != null && !exam.trim().isEmpty()) {
             ed.putString(KEY_USER_EXAM, exam.trim());
         }
-        ed.putBoolean(KEY_GHOST_MODE, ghostMode);
-        if (!keepLocalUsername) {
+        // Ghost Mode removed: always force false locally and schedule cloud heal if remote still had true
+        ed.putBoolean(KEY_GHOST_MODE, false);
+        if (!keepLocalUsername && !remoteWasGhost) {
             ed.putBoolean(KEY_PROFILE_DIRTY, false);
             ed.putLong(KEY_PROFILE_UPDATED_EPOCH, updatedAtEpoch);
         } else {
@@ -684,15 +700,6 @@ public class PrefsManager {
 
     public void setUserExam(String exam) {
         prefs.edit().putString(KEY_USER_EXAM, exam == null ? "General" : exam).apply();
-        markProfileModifiedLocally();
-    }
-
-    public boolean isGhostMode() {
-        return prefs.getBoolean(KEY_GHOST_MODE, false);
-    }
-
-    public void setGhostMode(boolean ghost) {
-        prefs.edit().putBoolean(KEY_GHOST_MODE, ghost).apply();
         markProfileModifiedLocally();
     }
 

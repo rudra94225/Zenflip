@@ -799,7 +799,6 @@ public class CloudSyncManager {
     public void updateProfileWithUniqueUsername(String newProfileId,
                                                 String rawNewUsername,
                                                 String newExam,
-                                                boolean newGhostMode,
                                                 @Nullable OnAccountActionResult callback) {
         final String cleanName = AccountIdentity.cleanDisplayUsername(rawNewUsername);
         final String localErr = AccountIdentity.validateUsernameLocally(cleanName);
@@ -821,7 +820,6 @@ public class CloudSyncManager {
             prefs.setLocalProfileId(newProfileId);
             prefs.setUserNickname(cleanName);
             prefs.setUserExam(newExam);
-            prefs.setGhostMode(newGhostMode);
             syncNow(prefs.isSessionRunning(), false);
             if (callback != null) mainHandler.post(() -> callback.onResult(true, false, "Profile updated!"));
             return;
@@ -843,7 +841,6 @@ public class CloudSyncManager {
             prefs.setUserNickname(cleanName);
             prefs.setUsernameClaimPending(true);
             prefs.setUserExam(newExam);
-            prefs.setGhostMode(newGhostMode);
             refreshSyncStateInternal();
             if (callback != null) {
                 mainHandler.post(() -> callback.onResult(true, false, "Saved locally — username will verify when back online"));
@@ -862,7 +859,6 @@ public class CloudSyncManager {
             prefs.setClaimedUsernameKey(newKey);
             prefs.setUsernameClaimPending(false);
             prefs.setUserExam(newExam);
-            prefs.setGhostMode(newGhostMode);
             if (lastSyncError.contains("Username")) {
                 lastSyncError = "";
             }
@@ -1187,7 +1183,7 @@ public class CloudSyncManager {
         profile.put("profileId", prefs.getOrCreateLocalProfileId());
         profile.put("name", cleanName);
         profile.put("exam", prefs.getUserExam());
-        profile.put("ghostMode", prefs.isGhostMode());
+        profile.put("ghostMode", false);
         profile.put("updatedAtEpoch", nowEpoch);
 
         firebaseDb.getReference("users")
@@ -1325,15 +1321,6 @@ public class CloudSyncManager {
         DatabaseReference challengerRef = firebaseDb.getReference("app_challengers")
                 .child(todayKey)
                 .child(accountKey);
-
-        if (prefs.isGhostMode()) {
-            challengerRef.removeValue()
-                    .addOnSuccessListener(unused -> {
-                        firebaseSocketConnected = true;
-                        refreshSyncStateInternal();
-                    });
-            return;
-        }
 
         long safeSeconds = Math.max(0L, Math.min(86400L, Math.max(serverTotalSeconds, prefs.getSyncedCloudSeconds())));
         Map<String, Object> payload = new HashMap<>();
@@ -1492,7 +1479,15 @@ public class CloudSyncManager {
         String name = snap.child("name").getValue(String.class);
         String exam = snap.child("exam").getValue(String.class);
         Boolean ghost = snap.child("ghostMode").getValue(Boolean.class);
-        prefs.applyCloudProfile(profileId, name, exam, ghost != null && ghost, rEpoch, keepLocalUsername);
+        boolean remoteWasGhost = Boolean.TRUE.equals(ghost);
+        prefs.applyCloudProfile(profileId, name, exam, remoteWasGhost, rEpoch, keepLocalUsername);
+        if (remoteWasGhost) {
+            String accountKey = prefs.getAccountKey();
+            if (!accountKey.isEmpty() && firebaseDb != null) {
+                pushProfileToCloud(accountKey);
+                mirrorChallengerEntry(accountKey, PrefsManager.getTodayIstKey(), prefs.getTodayStudySeconds(), prefs.isSessionRunning());
+            }
+        }
     }
 
     private void applySettingsSnapshot(DataSnapshot snap, boolean forceInitialRestore) {
