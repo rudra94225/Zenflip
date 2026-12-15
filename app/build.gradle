@@ -10,8 +10,16 @@ android {
         applicationId "com.zenflip.focus"
         minSdk 24
         targetSdk 35
-        versionCode 9
-        versionName "5.2.1"
+        versionCode 10
+        versionName "5.2.2"
+
+        // Injected from optional CI/local env var DEVELOPER_UPI_ID so personal UPI IDs are not hardcoded in public source
+        def upiId = (System.getenv("DEVELOPER_UPI_ID") ?: "").trim().replace("\"", "\\\"")
+        buildConfigField "String", "DEVELOPER_UPI_ID", "\"${upiId}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     signingConfigs {
@@ -23,7 +31,6 @@ android {
                 def rawKeyPass = (System.getenv("KEY_PASSWORD") ?: "").trim()
                 def resolvedKeyPass = rawKeyPass ?: storePass
 
-                // Automatically pick whichever secret (KEY_PASSWORD or KEYSTORE_PASSWORD) decrypts the private key
                 try {
                     def ks = java.security.KeyStore.getInstance("JKS")
                     ksFile.withInputStream { stream ->
@@ -80,6 +87,10 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -98,6 +109,8 @@ dependencies {
     implementation platform('com.google.firebase:firebase-bom:33.5.1')
     implementation 'com.google.firebase:firebase-auth'
     implementation 'com.google.firebase:firebase-database'
+
+    testImplementation 'junit:junit:4.13.2'
 }
 
 if (file("google-services.json").exists()) {
