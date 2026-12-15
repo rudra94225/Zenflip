@@ -1,3 +1,5 @@
-- Full compatibility from Android 7.0 / 8.1 (including ColorOS / OPPO devices) through Android 17
-- Enabled v1 + v2 APK signing and legacy native packaging for smooth sideload & in-app updates
-- Improved in-app update speed, release notes display, and bug report shortcut
+- Security hardening: locked Firebase RTDB user profiles, settings, scores, and leaderboard writes strictly to Firebase Auth UID (`auth.uid`)
+- Locked `payment_receipts` strictly to server-side verification so receipts cannot be read or claimed by other users
+- Added cryptographic SHA-256 checksum verification to the in-app auto-updater before installation
+- Disabled Android app backups (`allowBackup=false`) and removed hardcoded UPI ID from public source
+- Added JUnit 4 automated test suite executed in CI before every release
