@@ -37,13 +37,15 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Singleton Offline-First Cloud Sync Engine for ZenFlip v5.1.0:
+ * Singleton Offline-First Cloud Sync Engine for ZenFlip v5.2.2:
+ * - Strictly binds all user cloud nodes (`users/{auth.uid}`, `app_challengers/{date}/{auth.uid}`,
+ *   and `usernames/{usernameKey}.ownerUid`) to Firebase Auth UID (`auth.uid`) so NO other signed-in
+ *   user can read, overwrite, or tamper with another user's profile, settings, score, or username.
+ * - Zero email or email-hash exposure: neither plaintext email nor any email hash (`accountKey`)
+ *   is ever written to Firebase RTDB or published on the leaderboard.
  * - Enforces global case-insensitive username uniqueness across all users & built-in bots via
- *   atomic Firebase RTDB transactions on `usernames/{usernameKey}`
- * - Zero email exposure: plaintext emails are NEVER written to Firebase RTDB and NEVER shown to
- *   any other user (only SHA-256 accountKey is used in the cloud)
- * - Uses `NET_CAPABILITY_INTERNET` + `/.info/connected` for reliable LTE & custom ROM connectivity
- * - Uses server-first `.get()` on login / Clear Data so existing cloud progress restores before writes
+ *   atomic Firebase RTDB transactions on `usernames/{usernameKey}`.
+ * - Uses `NET_CAPABILITY_INTERNET` + `/.info/connected` for reliable LTE & custom ROM connectivity.
  */
 public class CloudSyncManager {
 
@@ -60,7 +62,7 @@ public class CloudSyncManager {
     }
 
     public interface OnDatabaseReadyCallback {
-        void onReady(FirebaseDatabase database, String accountKey);
+        void onReady(FirebaseDatabase database, String authUid);
         void onUnavailable(String reason);
     }
 
@@ -100,7 +102,7 @@ public class CloudSyncManager {
     private DatabaseReference userSettingsRef;
     private ValueEventListener userSettingsListener;
 
-    private String attachedAccountKey = "";
+    private String attachedUid = "";
     private String attachedDateKey = "";
 
     private final List<ChallengerEntry> latestRealUsers = new ArrayList<>();
@@ -121,7 +123,7 @@ public class CloudSyncManager {
     private ConnectivityManager connectivityManager;
     private ConnectivityManager.NetworkCallback networkCallback;
 
-        private final Runnable retrySyncRunnable = this::runRetrySync;
+    private final Runnable retrySyncRunnable = this::runRetrySync;
 
     private void runRetrySync() {
         if (prefs != null && prefs.hasUserEmail() && hasAnyInternetTransport()) {
@@ -370,7 +372,7 @@ public class CloudSyncManager {
         return host.isEmpty() ? "zenflip-focus" : host;
     }
 
-    private String getCurrentAuthUid() {
+    public String getCurrentAuthUid() {
         if (firebaseAuth == null) return "";
         FirebaseUser u = firebaseAuth.getCurrentUser();
         return u != null && u.getUid() != null ? u.getUid() : "";
@@ -400,9 +402,6 @@ public class CloudSyncManager {
         return lastSyncError;
     }
 
-    /**
-     * Privacy-safe status text for the public-facing RANK screen (shows @username, NEVER exposes email).
-     */
     public String getFormattedSyncStatus() {
         String handle = "@" + prefs.getUserNickname();
         long pending = prefs.getUnsyncedDeltaSeconds();
@@ -438,6 +437,7 @@ public class CloudSyncManager {
             busy = authInFlight || deltaTxInFlight.get() || initialPullInFlight.get();
         }
 
+        String uid = getCurrentAuthUid();
         if (!configured) {
             currentSyncState = SyncState.UNCONFIGURED;
         } else if (!lastSyncError.isEmpty() && netUp) {
@@ -446,7 +446,7 @@ public class CloudSyncManager {
             currentSyncState = SyncState.OFFLINE;
         } else if (busy) {
             currentSyncState = SyncState.SYNCING;
-        } else if (firebaseSocketConnected && prefs.hasCompletedInitialCloudPull()
+        } else if (firebaseSocketConnected && !uid.isEmpty() && prefs.hasCompletedInitialCloudPull(uid)
                 && !prefs.isUsernameClaimPending()
                 && prefs.getUnsyncedDeltaSeconds() == 0L
                 && !prefs.isProfileDirty() && !prefs.isSettingsDirty()) {
@@ -481,16 +481,18 @@ public class CloudSyncManager {
         mainHandler.postDelayed(retrySyncRunnable, delayMs);
     }
 
-    // ==================== UNIQUE USERNAME VALIDATION & ATOMIC RESERVATION ====================
+    // ==================== UNIQUE USERNAME VALIDATION & ATOMIC OWNER-UID RESERVATION ====================
 
-    public boolean isUsernameTakenInLocalCache(String rawDisplayName, String myAccountKey) {
+    public boolean isUsernameTakenInLocalCache(String rawDisplayName, String myUid) {
         String key = AccountIdentity.normalizeUsernameKey(rawDisplayName);
         if (key.isEmpty()) return false;
         if (BotChallengerEngine.isReservedBotUsername(rawDisplayName)) return true;
 
+        String myProfileId = prefs.getOrCreateLocalProfileId();
         for (ChallengerEntry peer : latestRealUsers) {
             if (peer == null || peer.name == null) continue;
-            if (!myAccountKey.isEmpty() && myAccountKey.equals(peer.id)) continue;
+            if (!myUid.isEmpty() && myUid.equals(peer.id)) continue;
+            if (!myProfileId.isEmpty() && myProfileId.equalsIgnoreCase(peer.profileId)) continue;
             if (key.equals(AccountIdentity.normalizeUsernameKey(peer.name))) {
                 return true;
             }
@@ -499,12 +501,10 @@ public class CloudSyncManager {
     }
 
     /**
-     * Atomically checks and reserves `usernames/{usernameKey}` in Firebase RTDB for `accountKey`.
-     * Rejects if reserved by any bot or already owned by a different `accountKey`.
+     * Atomically checks and reserves `usernames/{usernameKey}` in Firebase RTDB strictly for `auth.uid`.
+     * Never writes `accountKey` or `email` into `usernames`.
      */
-    private void claimUniqueUsernameAtomic(String targetAccountKey,
-                                           String rawDisplayName,
-                                           OnClaimResult callback) {
+    private void claimUniqueUsernameAtomic(String rawDisplayName, OnClaimResult callback) {
         final String cleanDisplay = AccountIdentity.cleanDisplayUsername(rawDisplayName);
         final String localErr = AccountIdentity.validateUsernameLocally(cleanDisplay);
         if (localErr != null) {
@@ -522,12 +522,11 @@ public class CloudSyncManager {
 
         DatabaseReference nameRef = firebaseDb.getReference("usernames").child(usernameKey);
 
-        // Step 1: Server-first check so existing owners are caught immediately with a friendly error
         nameRef.get()
                 .addOnSuccessListener(snapshot -> {
                     if (snapshot.exists()) {
-                        String existingOwner = snapshot.child("accountKey").getValue(String.class);
-                        if (existingOwner != null && !existingOwner.isEmpty() && !existingOwner.equals(targetAccountKey)) {
+                        String existingOwnerUid = snapshot.child("ownerUid").getValue(String.class);
+                        if (existingOwnerUid != null && !existingOwnerUid.isEmpty() && !existingOwnerUid.equals(authUid)) {
                             mainHandler.post(() -> callback.onDone(
                                     false,
                                     true,
@@ -537,23 +536,21 @@ public class CloudSyncManager {
                         }
                     }
 
-                    // Step 2: Atomic transaction to prevent simultaneous race conditions
                     nameRef.runTransaction(new Transaction.Handler() {
                         @NonNull
                         @Override
                         public Transaction.Result doTransaction(@NonNull MutableData currentData) {
                             Object existingVal = currentData.getValue();
                             if (existingVal instanceof Map) {
-                                Object existingKeyObj = ((Map<?, ?>) existingVal).get("accountKey");
-                                if (existingKeyObj instanceof String) {
-                                    String existingKey = (String) existingKeyObj;
-                                    if (!existingKey.isEmpty() && !existingKey.equals(targetAccountKey)) {
+                                Object existingUidObj = ((Map<?, ?>) existingVal).get("ownerUid");
+                                if (existingUidObj instanceof String) {
+                                    String existingUid = (String) existingUidObj;
+                                    if (!existingUid.isEmpty() && !existingUid.equals(authUid)) {
                                         return Transaction.abort();
                                     }
                                 }
                             }
                             Map<String, Object> claim = new HashMap<>();
-                            claim.put("accountKey", targetAccountKey);
                             claim.put("displayName", cleanDisplay);
                             claim.put("ownerUid", authUid);
                             claim.put("claimedAtEpoch", System.currentTimeMillis() / 1000L);
@@ -569,7 +566,6 @@ public class CloudSyncManager {
                                 return;
                             }
                             if (error == null) {
-                                // Transaction aborted because another accountKey already owns this username
                                 mainHandler.post(() -> callback.onDone(
                                         false,
                                         true,
@@ -578,22 +574,21 @@ public class CloudSyncManager {
                                 return;
                             }
                             if (error.getCode() == DatabaseError.PERMISSION_DENIED) {
-                                // Distinguish between race-condition ownership collision vs unpublished rules
                                 nameRef.get().addOnSuccessListener(checkSnap -> {
-                                    String owner = checkSnap.child("accountKey").getValue(String.class);
-                                    if (owner != null && !owner.isEmpty() && !owner.equals(targetAccountKey)) {
+                                    String owner = checkSnap.child("ownerUid").getValue(String.class);
+                                    if (owner != null && !owner.isEmpty() && !owner.equals(authUid)) {
                                         mainHandler.post(() -> callback.onDone(
                                                 false,
                                                 true,
                                                 "Username \"" + cleanDisplay + "\" is already taken. Please choose another."
                                         ));
                                     } else {
-                                        lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                                        lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                                         refreshSyncStateInternal();
                                         mainHandler.post(() -> callback.onDone(false, false, lastSyncError));
                                     }
                                 }).addOnFailureListener(e2 -> {
-                                    lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                                    lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                                     refreshSyncStateInternal();
                                     mainHandler.post(() -> callback.onDone(false, false, lastSyncError));
                                 });
@@ -606,7 +601,7 @@ public class CloudSyncManager {
                 .addOnFailureListener(e -> {
                     String raw = safeMsg(e).toLowerCase(Locale.US);
                     if (raw.contains("permission")) {
-                        lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                        lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                         refreshSyncStateInternal();
                         mainHandler.post(() -> callback.onDone(false, false, lastSyncError));
                     } else {
@@ -616,10 +611,9 @@ public class CloudSyncManager {
     }
 
     /**
-     * Releases an old username reservation belonging to `accountKey` after a rename.
-     * Uses a 2-step ownership refresh + delete so renames work even across reinstalled devices.
+     * Releases an old username reservation belonging strictly to `auth.uid` after a rename.
      */
-    private void releaseOldUsernameIfOwned(String accountKey, String oldUsernameKey, String newUsernameKey) {
+    private void releaseOldUsernameIfOwned(String oldUsernameKey, String newUsernameKey) {
         if (firebaseDb == null || oldUsernameKey == null || oldUsernameKey.isEmpty()) return;
         if (oldUsernameKey.equals(newUsernameKey)) return;
         final String authUid = getCurrentAuthUid();
@@ -628,31 +622,15 @@ public class CloudSyncManager {
         DatabaseReference oldRef = firebaseDb.getReference("usernames").child(oldUsernameKey);
         oldRef.get().addOnSuccessListener(snap -> {
             if (!snap.exists()) return;
-            String ownerAcct = snap.child("accountKey").getValue(String.class);
-            if (!accountKey.equals(ownerAcct)) return;
-
             String ownerUid = snap.child("ownerUid").getValue(String.class);
             if (authUid.equals(ownerUid)) {
                 oldRef.removeValue();
-            } else {
-                String disp = snap.child("displayName").getValue(String.class);
-                Map<String, Object> refresh = new HashMap<>();
-                refresh.put("accountKey", accountKey);
-                refresh.put("displayName", disp != null && disp.length() >= 3 ? disp : "OldName");
-                refresh.put("ownerUid", authUid);
-                refresh.put("claimedAtEpoch", System.currentTimeMillis() / 1000L);
-                oldRef.setValue(refresh).addOnSuccessListener(unused -> oldRef.removeValue());
             }
         });
     }
 
     // ==================== FIRST-LAUNCH ONBOARDING & ACCOUNT SWITCH ====================
 
-    /**
-     * First-launch onboarding & account-switch entry point requiring Email + Unique Username.
-     * - Checks bot list + cached peers + Firebase `usernames/{usernameKey}` BEFORE letting user proceed.
-     * - Restores existing cloud progress (focus time, Profile ID, exam, settings) if email already exists.
-     */
     public void onboardWithEmailAndUsername(String rawEmail,
                                             String rawUsername,
                                             boolean isAccountSwitch,
@@ -664,9 +642,6 @@ public class CloudSyncManager {
         }
 
         final String cleanName = AccountIdentity.cleanDisplayUsername(rawUsername);
-        final String targetAccountKey = AccountIdentity.deriveAccountKey(normEmail);
-
-        // If switching accounts and username was left empty, allow restoring existing cloud username
         final boolean allowRestoreExistingName = isAccountSwitch && cleanName.isEmpty();
 
         if (!allowRestoreExistingName) {
@@ -676,7 +651,7 @@ public class CloudSyncManager {
                 if (callback != null) mainHandler.post(() -> callback.onResult(false, botHit, localErr));
                 return;
             }
-            if (isUsernameTakenInLocalCache(cleanName, targetAccountKey)) {
+            if (isUsernameTakenInLocalCache(cleanName, getCurrentAuthUid())) {
                 if (callback != null) {
                     mainHandler.post(() -> callback.onResult(
                             false,
@@ -729,41 +704,45 @@ public class CloudSyncManager {
         notifyObservers();
 
         ensureSignedIn(() -> {
+            final String uid = getCurrentAuthUid();
+            if (uid.isEmpty()) {
+                if (callback != null) mainHandler.post(() -> callback.onResult(false, false, "Authentication not ready."));
+                return;
+            }
+
             if (allowRestoreExistingName) {
-                // Switch account by email: pull cloud profile first to check if it already has a valid username
-                DatabaseReference userRoot = firebaseDb.getReference("users").child(targetAccountKey);
+                DatabaseReference userRoot = firebaseDb.getReference("users").child(uid);
                 userRoot.get().addOnSuccessListener(snap -> {
                     String existingCloudName = snap.child("profile").child("name").getValue(String.class);
                     if (existingCloudName != null && AccountIdentity.validateUsernameLocally(existingCloudName) == null) {
-                        finalizeEmailRestore(normEmail, existingCloudName, isAccountSwitch, true, false, callback);
+                        finalizeOnboarding(normEmail, existingCloudName, isAccountSwitch, true, false, callback);
                     } else {
                         if (callback != null) {
                             mainHandler.post(() -> callback.onResult(
                                     false,
                                     false,
-                                    "New email account — please also enter a unique username."
+                                    "Please enter a unique username to complete setup."
                             ));
                         }
                     }
                 }).addOnFailureListener(e -> {
                     String raw = safeMsg(e).toLowerCase(Locale.US);
                     String msg = raw.contains("permission")
-                            ? "Permission Denied: Publish v5.1 database.rules.json"
-                            : "Could not check account: " + safeMsg(e);
+                            ? "Permission Denied: Publish v5.2.2 database.rules.json"
+                            : "Could not check profile: " + safeMsg(e);
                     if (callback != null) mainHandler.post(() -> callback.onResult(false, false, msg));
                 });
                 return;
             }
 
-            // Atomically verify & claim the requested unique username BEFORE committing onboarding
-            claimUniqueUsernameAtomic(targetAccountKey, cleanName, (claimed, takenByOther, errMsg) -> {
+            claimUniqueUsernameAtomic(cleanName, (claimed, takenByOther, errMsg) -> {
                 if (!claimed) {
                     if (callback != null) {
                         mainHandler.post(() -> callback.onResult(false, takenByOther, errMsg));
                     }
                     return;
                 }
-                finalizeEmailRestore(normEmail, cleanName, isAccountSwitch, true, true, callback);
+                finalizeOnboarding(normEmail, cleanName, isAccountSwitch, true, true, callback);
             });
         }, () -> {
             refreshSyncStateInternal();
@@ -772,12 +751,12 @@ public class CloudSyncManager {
         });
     }
 
-    private void finalizeEmailRestore(String normEmail,
-                                      String verifiedDisplayName,
-                                      boolean isAccountSwitch,
-                                      boolean claimConfirmed,
-                                      boolean preferChosenUsername,
-                                      @Nullable OnAccountActionResult callback) {
+    private void finalizeOnboarding(String normEmail,
+                                    String verifiedDisplayName,
+                                    boolean isAccountSwitch,
+                                    boolean claimConfirmed,
+                                    boolean preferChosenUsername,
+                                    @Nullable OnAccountActionResult callback) {
         detachAllListeners();
         deltaTxInFlight.set(false);
         initialPullInFlight.set(false);
@@ -792,10 +771,6 @@ public class CloudSyncManager {
         });
     }
 
-    /**
-     * Profile Dialog (`MY ID`) save handler: validates and atomically claims any new username
-     * BEFORE allowing the rename so no user can switch to a bot name or another user's username.
-     */
     public void updateProfileWithUniqueUsername(String newProfileId,
                                                 String rawNewUsername,
                                                 String newExam,
@@ -808,7 +783,6 @@ public class CloudSyncManager {
             return;
         }
 
-        final String accountKey = prefs.getAccountKey();
         final String newKey = AccountIdentity.normalizeUsernameKey(cleanName);
         final String oldKey = prefs.getClaimedUsernameKey().isEmpty()
                 ? AccountIdentity.normalizeUsernameKey(prefs.getUserNickname())
@@ -825,7 +799,7 @@ public class CloudSyncManager {
             return;
         }
 
-        if (isUsernameTakenInLocalCache(cleanName, accountKey)) {
+        if (isUsernameTakenInLocalCache(cleanName, getCurrentAuthUid())) {
             if (callback != null) {
                 mainHandler.post(() -> callback.onResult(
                         false,
@@ -848,12 +822,12 @@ public class CloudSyncManager {
             return;
         }
 
-        ensureSignedIn(() -> claimUniqueUsernameAtomic(accountKey, cleanName, (claimed, takenByOther, errMsg) -> {
+        ensureSignedIn(() -> claimUniqueUsernameAtomic(cleanName, (claimed, takenByOther, errMsg) -> {
             if (!claimed) {
                 if (callback != null) mainHandler.post(() -> callback.onResult(false, takenByOther, errMsg));
                 return;
             }
-            releaseOldUsernameIfOwned(accountKey, oldKey, newKey);
+            releaseOldUsernameIfOwned(oldKey, newKey);
             prefs.setLocalProfileId(newProfileId);
             prefs.setUserNickname(cleanName);
             prefs.setClaimedUsernameKey(newKey);
@@ -951,10 +925,10 @@ public class CloudSyncManager {
     private void performInitialPullThenSync(boolean isLiveNow,
                                             boolean keepLocalChosenUsername,
                                             @Nullable OnPullDone callback) {
-        final String accountKey = prefs.getAccountKey();
+        final String uid = getCurrentAuthUid();
         final String todayKey = PrefsManager.getTodayIstKey();
-        if (accountKey.isEmpty() || firebaseDb == null) {
-            if (callback != null) mainHandler.post(() -> callback.onPullDone(false, "No email linked"));
+        if (uid.isEmpty() || firebaseDb == null) {
+            if (callback != null) mainHandler.post(() -> callback.onPullDone(false, "Not signed in"));
             return;
         }
         if (!initialPullInFlight.compareAndSet(false, true)) {
@@ -964,7 +938,7 @@ public class CloudSyncManager {
         currentSyncState = SyncState.SYNCING;
         notifyObservers();
 
-        DatabaseReference userRoot = firebaseDb.getReference("users").child(accountKey);
+        DatabaseReference userRoot = firebaseDb.getReference("users").child(uid);
         try {
             userRoot.keepSynced(true);
         } catch (Exception ignored) {
@@ -977,14 +951,13 @@ public class CloudSyncManager {
                     lastSyncError = "";
                     consecutiveRetryCount = 0;
 
-                    if (!accountKey.equals(prefs.getAccountKey())) {
-                        if (callback != null) mainHandler.post(() -> callback.onPullDone(false, "Account changed"));
+                    if (!uid.equals(getCurrentAuthUid())) {
+                        if (callback != null) mainHandler.post(() -> callback.onPullDone(false, "Session changed"));
                         return;
                     }
 
                     boolean restoredSomething = false;
 
-                    // 1. Restore Profile (and release previous username if returning user chose a new unique one)
                     DataSnapshot profileSnap = snapshot.child("profile");
                     if (profileSnap.exists()) {
                         String oldCloudName = profileSnap.child("name").getValue(String.class);
@@ -992,7 +965,7 @@ public class CloudSyncManager {
                         String newLocalKey = AccountIdentity.normalizeUsernameKey(prefs.getUserNickname());
                         applyProfileSnapshot(profileSnap, true, keepLocalChosenUsername);
                         if (keepLocalChosenUsername && !oldCloudKey.isEmpty() && !oldCloudKey.equals(newLocalKey)) {
-                            releaseOldUsernameIfOwned(accountKey, oldCloudKey, newLocalKey);
+                            releaseOldUsernameIfOwned(oldCloudKey, newLocalKey);
                         }
                         restoredSomething = true;
                     } else {
@@ -1000,7 +973,6 @@ public class CloudSyncManager {
                         prefs.setProfileUpdatedAtEpoch(System.currentTimeMillis() / 1000L);
                     }
 
-                    // 2. Restore Settings
                     DataSnapshot settingsSnap = snapshot.child("settings");
                     if (settingsSnap.exists()) {
                         applySettingsSnapshot(settingsSnap, true);
@@ -1010,7 +982,6 @@ public class CloudSyncManager {
                         prefs.setSettingsUpdatedAtEpoch(System.currentTimeMillis() / 1000L);
                     }
 
-                    // 3. Restore Today's Focus Seconds (NEVER overwrite higher server value with 0!)
                     DataSnapshot dailySnap = snapshot.child("daily").child(todayKey);
                     if (dailySnap.exists()) {
                         long serverSec = readLongSafe(dailySnap.child("todaySeconds").getValue(), 0L);
@@ -1020,7 +991,17 @@ public class CloudSyncManager {
                         }
                     }
 
-                    prefs.markInitialCloudPullComplete(accountKey);
+                    // Also restore verified support status if admin-verified in Firebase
+                    DataSnapshot verifiedSnap = snapshot.child("verified_support");
+                    if (verifiedSnap.exists()) {
+                        long untilMs = readLongSafe(verifiedSnap.child("verifiedUntilMillis").getValue(), 0L);
+                        int amt = (int) readLongSafe(verifiedSnap.child("amountInr").getValue(), 0L);
+                        if (untilMs > System.currentTimeMillis() && amt >= SupportDeveloperManager.MIN_SUPPORT_AMOUNT_INR) {
+                            prefs.saveVerifiedSupport(amt, untilMs, "cloud_verified");
+                        }
+                    }
+
+                    prefs.markInitialCloudPullComplete(uid);
                     attachLiveListenersIfNeeded();
                     flushAllPendingToCloud(isLiveNow);
 
@@ -1028,7 +1009,7 @@ public class CloudSyncManager {
                         final boolean restored = restoredSomething;
                         final long restoredSec = prefs.getTodayStudySeconds();
                         String doneMsg = restored
-                                ? ("Cloud restored! (" + UsageStatsHelper.formatSecondsCompact(restoredSec) + " today)")
+                                ? ("Cloud synced! (" + UsageStatsHelper.formatSecondsCompact(restoredSec) + " today)")
                                 : "Profile & Cloud Save ready!";
                         mainHandler.post(() -> callback.onPullDone(restored, doneMsg));
                     }
@@ -1037,7 +1018,7 @@ public class CloudSyncManager {
                     initialPullInFlight.set(false);
                     String raw = safeMsg(e).toLowerCase(Locale.US);
                     if (raw.contains("permission")) {
-                        lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                        lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                     } else if (raw.contains("offline") || raw.contains("network") || raw.contains("disconnected")) {
                         lastSyncError = "";
                         firebaseSocketConnected = false;
@@ -1049,7 +1030,7 @@ public class CloudSyncManager {
                     refreshSyncStateInternal();
                     if (callback != null) {
                         String msg = lastSyncError.isEmpty()
-                                ? "Queued — will auto-restore when connected"
+                                ? "Queued — will auto-sync when connected"
                                 : lastSyncError;
                         mainHandler.post(() -> callback.onPullDone(false, msg));
                     }
@@ -1097,11 +1078,9 @@ public class CloudSyncManager {
         }
 
         ensureSignedIn(() -> {
-            // If user onboarded/renamed while offline, atomically claim their username first
             if (prefs.isUsernameClaimPending()) {
-                final String accountKey = prefs.getAccountKey();
                 final String pendingName = prefs.getUserNickname();
-                claimUniqueUsernameAtomic(accountKey, pendingName, (claimed, takenByOther, errMsg) -> {
+                claimUniqueUsernameAtomic(pendingName, (claimed, takenByOther, errMsg) -> {
                     if (claimed) {
                         prefs.setClaimedUsernameKey(AccountIdentity.normalizeUsernameKey(pendingName));
                         prefs.setUsernameClaimPending(false);
@@ -1121,7 +1100,9 @@ public class CloudSyncManager {
     }
 
     private void continueSyncAfterUsernameVerified(boolean isLiveNow) {
-        if (!prefs.hasCompletedInitialCloudPull()) {
+        String uid = getCurrentAuthUid();
+        if (uid.isEmpty()) return;
+        if (!prefs.hasCompletedInitialCloudPull(uid)) {
             performInitialPullThenSync(isLiveNow, !prefs.isUsernameClaimPending() && prefs.isProfileDirty(), null);
             return;
         }
@@ -1130,8 +1111,7 @@ public class CloudSyncManager {
     }
 
     /**
-     * Provides the initialized, authenticated FirebaseDatabase instance on demand (used strictly
-     * for one-time payment receipt verification right after a user initiates payment).
+     * Provides the initialized, authenticated FirebaseDatabase instance + `auth.uid` on demand.
      */
     public void withAuthenticatedDatabase(@NonNull OnDatabaseReadyCallback callback) {
         if (!tryInitFirebase() || firebaseDb == null) {
@@ -1147,7 +1127,7 @@ public class CloudSyncManager {
             return;
         }
         ensureSignedIn(
-                () -> mainHandler.post(() -> callback.onReady(firebaseDb, prefs.getAccountKey())),
+                () -> mainHandler.post(() -> callback.onReady(firebaseDb, getCurrentAuthUid())),
                 () -> mainHandler.post(() -> callback.onUnavailable("Could not connect to verification server."))
         );
     }
@@ -1157,29 +1137,30 @@ public class CloudSyncManager {
     }
 
     private void flushAllPendingToCloud(boolean isLiveNow) {
-        String accountKey = prefs.getAccountKey();
-        if (accountKey.isEmpty() || firebaseDb == null || !prefs.hasCompletedInitialCloudPull()) {
+        String uid = getCurrentAuthUid();
+        if (uid.isEmpty() || firebaseDb == null || !prefs.hasCompletedInitialCloudPull(uid)) {
             return;
         }
 
         if (prefs.isProfileDirty() && !prefs.isUsernameClaimPending()) {
-            pushProfileToCloud(accountKey);
+            pushProfileToCloud(uid);
         }
         if (prefs.isSettingsDirty()) {
-            pushSettingsToCloud(accountKey);
+            pushSettingsToCloud(uid);
         }
-        flushUnsyncedDeltaAndMirror(accountKey, isLiveNow);
+        flushUnsyncedDeltaAndMirror(uid, isLiveNow);
     }
 
-    private void pushProfileToCloud(String accountKey) {
+    private void pushProfileToCloud(String uid) {
         final long nowEpoch = Math.max(prefs.getProfileUpdatedAtEpoch(), System.currentTimeMillis() / 1000L);
         String cleanName = AccountIdentity.cleanDisplayUsername(prefs.getUserNickname());
         if (AccountIdentity.validateUsernameLocally(cleanName) != null) {
             return;
         }
 
-        // ZERO EMAIL FIELD IN CLOUD PROFILE — keeps email strictly private on the user's device!
+        // Strict ownership + zero email or email-hash fields
         Map<String, Object> profile = new HashMap<>();
+        profile.put("ownerUid", uid);
         profile.put("profileId", prefs.getOrCreateLocalProfileId());
         profile.put("name", cleanName);
         profile.put("exam", prefs.getUserExam());
@@ -1187,7 +1168,7 @@ public class CloudSyncManager {
         profile.put("updatedAtEpoch", nowEpoch);
 
         firebaseDb.getReference("users")
-                .child(accountKey)
+                .child(uid)
                 .child("profile")
                 .setValue(profile)
                 .addOnSuccessListener(unused -> {
@@ -1207,7 +1188,7 @@ public class CloudSyncManager {
                 });
     }
 
-    private void pushSettingsToCloud(String accountKey) {
+    private void pushSettingsToCloud(String uid) {
         final long nowEpoch = Math.max(prefs.getSettingsUpdatedAtEpoch(), System.currentTimeMillis() / 1000L);
         Map<String, Object> settings = new HashMap<>();
         settings.put("timerPresetSeconds", prefs.getTimerPresetSeconds());
@@ -1222,7 +1203,7 @@ public class CloudSyncManager {
         settings.put("updatedAtEpoch", nowEpoch);
 
         firebaseDb.getReference("users")
-                .child(accountKey)
+                .child(uid)
                 .child("settings")
                 .setValue(settings)
                 .addOnSuccessListener(unused -> {
@@ -1239,12 +1220,12 @@ public class CloudSyncManager {
                 });
     }
 
-    private void flushUnsyncedDeltaAndMirror(String accountKey, boolean isLiveNow) {
+    private void flushUnsyncedDeltaAndMirror(String uid, boolean isLiveNow) {
         final String todayKey = PrefsManager.getTodayIstKey();
         final long deltaToCommit = prefs.getUnsyncedDeltaSeconds();
 
         if (deltaToCommit <= 0L) {
-            mirrorChallengerEntry(accountKey, todayKey, prefs.getTodayStudySeconds(), isLiveNow);
+            mirrorChallengerEntry(uid, todayKey, prefs.getTodayStudySeconds(), isLiveNow);
             return;
         }
 
@@ -1256,7 +1237,7 @@ public class CloudSyncManager {
         notifyObservers();
 
         DatabaseReference dailyNode = firebaseDb.getReference("users")
-                .child(accountKey)
+                .child(uid)
                 .child("daily")
                 .child(todayKey);
 
@@ -1280,13 +1261,13 @@ public class CloudSyncManager {
 
                     long serverTotal = readLongSafe(currentData.getValue(), prefs.getTodayStudySeconds());
 
-                    if (accountKey.equals(prefs.getAccountKey())) {
+                    if (uid.equals(getCurrentAuthUid())) {
                         prefs.onCloudDeltaCommitted(todayKey, deltaToCommit, serverTotal);
                         dailyNode.child("lastUpdatedEpoch").setValue(System.currentTimeMillis() / 1000L);
-                        mirrorChallengerEntry(accountKey, todayKey, serverTotal, isLiveNow);
+                        mirrorChallengerEntry(uid, todayKey, serverTotal, isLiveNow);
 
                         if (prefs.getUnsyncedDeltaSeconds() > 0L && hasAnyInternetTransport()) {
-                            flushUnsyncedDeltaAndMirror(accountKey, prefs.isSessionRunning());
+                            flushUnsyncedDeltaAndMirror(uid, prefs.isSessionRunning());
                             return;
                         }
                     }
@@ -1294,7 +1275,7 @@ public class CloudSyncManager {
                 } else {
                     if (error != null) {
                         if (error.getCode() == DatabaseError.PERMISSION_DENIED) {
-                            lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                            lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                         } else if (error.getCode() == DatabaseError.DISCONNECTED
                                 || error.getCode() == DatabaseError.NETWORK_ERROR) {
                             firebaseSocketConnected = false;
@@ -1312,19 +1293,19 @@ public class CloudSyncManager {
         });
     }
 
-    private void mirrorChallengerEntry(String accountKey, String todayKey, long serverTotalSeconds, boolean isLiveNow) {
-        if (firebaseDb == null || accountKey.isEmpty() || prefs.isUsernameClaimPending()) return;
+    private void mirrorChallengerEntry(String uid, String todayKey, long serverTotalSeconds, boolean isLiveNow) {
+        if (firebaseDb == null || uid.isEmpty() || prefs.isUsernameClaimPending()) return;
 
         String cleanName = AccountIdentity.cleanDisplayUsername(prefs.getUserNickname());
         if (AccountIdentity.validateUsernameLocally(cleanName) != null) return;
 
         DatabaseReference challengerRef = firebaseDb.getReference("app_challengers")
                 .child(todayKey)
-                .child(accountKey);
+                .child(uid);
 
         long safeSeconds = Math.max(0L, Math.min(86400L, Math.max(serverTotalSeconds, prefs.getSyncedCloudSeconds())));
         Map<String, Object> payload = new HashMap<>();
-        payload.put("accountKey", accountKey);
+        payload.put("ownerUid", uid);
         payload.put("profileId", prefs.getOrCreateLocalProfileId());
         payload.put("name", cleanName);
         payload.put("exam", prefs.getUserExam());
@@ -1350,7 +1331,7 @@ public class CloudSyncManager {
     private void handleWriteError(String section, Exception e) {
         String raw = safeMsg(e).toLowerCase(Locale.US);
         if (raw.contains("permission")) {
-            lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+            lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
         } else if (raw.contains("network") || raw.contains("offline")) {
             firebaseSocketConnected = false;
             scheduleRetryBackoff();
@@ -1363,11 +1344,11 @@ public class CloudSyncManager {
     // ==================== REAL-TIME LISTENERS ====================
 
     private synchronized void attachLiveListenersIfNeeded() {
-        String accountKey = prefs.getAccountKey();
+        String uid = getCurrentAuthUid();
         String todayKey = PrefsManager.getTodayIstKey();
-        if (firebaseDb == null || accountKey.isEmpty()) return;
+        if (firebaseDb == null || uid.isEmpty()) return;
 
-        if (accountKey.equals(attachedAccountKey)
+        if (uid.equals(attachedUid)
                 && todayKey.equals(attachedDateKey)
                 && challengersListener != null
                 && userDailyListener != null) {
@@ -1375,10 +1356,10 @@ public class CloudSyncManager {
         }
 
         detachAllListeners();
-        attachedAccountKey = accountKey;
+        attachedUid = uid;
         attachedDateKey = todayKey;
 
-        userDailyRef = firebaseDb.getReference("users").child(accountKey).child("daily").child(todayKey);
+        userDailyRef = firebaseDb.getReference("users").child(uid).child("daily").child(todayKey);
         try {
             userDailyRef.keepSynced(true);
         } catch (Exception ignored) {
@@ -1387,7 +1368,7 @@ public class CloudSyncManager {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 firebaseSocketConnected = true;
-                if (!accountKey.equals(prefs.getAccountKey())) return;
+                if (!uid.equals(getCurrentAuthUid())) return;
                 long serverSec = readLongSafe(snapshot.child("todaySeconds").getValue(), -1L);
                 if (serverSec >= 0L) {
                     prefs.applyCloudDailyTotal(todayKey, serverSec);
@@ -1398,18 +1379,18 @@ public class CloudSyncManager {
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
                 if (error.getCode() == DatabaseError.PERMISSION_DENIED) {
-                    lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                    lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                 }
                 refreshSyncStateInternal();
             }
         };
         userDailyRef.addValueEventListener(userDailyListener);
 
-        userProfileRef = firebaseDb.getReference("users").child(accountKey).child("profile");
+        userProfileRef = firebaseDb.getReference("users").child(uid).child("profile");
         userProfileListener = new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (!accountKey.equals(prefs.getAccountKey()) || !snapshot.exists()) return;
+                if (!uid.equals(getCurrentAuthUid()) || !snapshot.exists()) return;
                 applyProfileSnapshot(snapshot, false, false);
                 refreshSyncStateInternal();
             }
@@ -1420,11 +1401,11 @@ public class CloudSyncManager {
         };
         userProfileRef.addValueEventListener(userProfileListener);
 
-        userSettingsRef = firebaseDb.getReference("users").child(accountKey).child("settings");
+        userSettingsRef = firebaseDb.getReference("users").child(uid).child("settings");
         userSettingsListener = new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (!accountKey.equals(prefs.getAccountKey()) || !snapshot.exists()) return;
+                if (!uid.equals(getCurrentAuthUid()) || !snapshot.exists()) return;
                 applySettingsSnapshot(snapshot, false);
                 refreshSyncStateInternal();
             }
@@ -1444,12 +1425,12 @@ public class CloudSyncManager {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 firebaseSocketConnected = true;
-                String myAccountKey = prefs.getAccountKey();
+                String myUid = getCurrentAuthUid();
                 String myProfileId = prefs.getOrCreateLocalProfileId();
 
                 List<ChallengerEntry> fresh = new ArrayList<>();
                 for (DataSnapshot child : snapshot.getChildren()) {
-                    ChallengerEntry e = parseChallengerSnapshot(child, myAccountKey, myProfileId);
+                    ChallengerEntry e = parseChallengerSnapshot(child, myUid, myProfileId);
                     if (e != null) fresh.add(e);
                 }
 
@@ -1462,7 +1443,7 @@ public class CloudSyncManager {
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
                 if (error.getCode() == DatabaseError.PERMISSION_DENIED) {
-                    lastSyncError = "Permission Denied: Publish v5.1 database.rules.json";
+                    lastSyncError = "Permission Denied: Publish v5.2.2 database.rules.json";
                 }
                 refreshSyncStateInternal();
             }
@@ -1482,10 +1463,10 @@ public class CloudSyncManager {
         boolean remoteWasGhost = Boolean.TRUE.equals(ghost);
         prefs.applyCloudProfile(profileId, name, exam, remoteWasGhost, rEpoch, keepLocalUsername);
         if (remoteWasGhost) {
-            String accountKey = prefs.getAccountKey();
-            if (!accountKey.isEmpty() && firebaseDb != null) {
-                pushProfileToCloud(accountKey);
-                mirrorChallengerEntry(accountKey, PrefsManager.getTodayIstKey(), prefs.getTodayStudySeconds(), prefs.isSessionRunning());
+            String uid = getCurrentAuthUid();
+            if (!uid.isEmpty() && firebaseDb != null) {
+                pushProfileToCloud(uid);
+                mirrorChallengerEntry(uid, PrefsManager.getTodayIstKey(), prefs.getTodayStudySeconds(), prefs.isSessionRunning());
             }
         }
     }
@@ -1531,16 +1512,15 @@ public class CloudSyncManager {
         );
     }
 
-    private ChallengerEntry parseChallengerSnapshot(DataSnapshot child, String myAccountKey, String myProfileId) {
+    private ChallengerEntry parseChallengerSnapshot(DataSnapshot child, String myUid, String myProfileId) {
         try {
             String rawName = child.child("name").getValue(String.class);
             if (rawName == null || rawName.trim().isEmpty()) return null;
-            // Defensive privacy guard: never render an email address if legacy data had one
             String safeName = rawName.contains("@") ? "Scholar" : rawName.trim();
 
-            String accountKey = child.child("accountKey").getValue(String.class);
-            if (accountKey == null || accountKey.trim().isEmpty()) {
-                accountKey = child.getKey();
+            String entryUid = child.child("ownerUid").getValue(String.class);
+            if (entryUid == null || entryUid.trim().isEmpty()) {
+                entryUid = child.getKey();
             }
             String profileId = child.child("profileId").getValue(String.class);
             String exam = child.child("exam").getValue(String.class);
@@ -1548,12 +1528,12 @@ public class CloudSyncManager {
             Boolean live = child.child("isLive").getValue(Boolean.class);
             long updated = readLongSafe(child.child("lastUpdatedEpoch").getValue(), 0L);
 
-            boolean isMe = (!myAccountKey.isEmpty() && myAccountKey.equals(accountKey))
-                    || (!myAccountKey.isEmpty() && myAccountKey.equals(child.getKey()))
+            boolean isMe = (!myUid.isEmpty() && myUid.equals(entryUid))
+                    || (!myUid.isEmpty() && myUid.equals(child.getKey()))
                     || (profileId != null && !profileId.isEmpty() && profileId.equalsIgnoreCase(myProfileId));
 
             return new ChallengerEntry(
-                    accountKey != null ? accountKey : child.getKey(),
+                    entryUid != null ? entryUid : child.getKey(),
                     profileId != null ? profileId : "",
                     safeName,
                     exam != null ? exam : "General",
@@ -1605,7 +1585,7 @@ public class CloudSyncManager {
         userDailyListener = null;
         userProfileListener = null;
         userSettingsListener = null;
-        attachedAccountKey = "";
+        attachedUid = "";
         attachedDateKey = "";
     }
 
@@ -1618,7 +1598,7 @@ public class CloudSyncManager {
 
         try {
             JSONArray arr = new JSONArray(raw);
-            String myAccountKey = prefs.getAccountKey();
+            String myUid = getCurrentAuthUid();
             String myProfileId = prefs.getOrCreateLocalProfileId();
             List<ChallengerEntry> restored = new ArrayList<>(arr.length());
             for (int i = 0; i < arr.length(); i++) {
@@ -1627,7 +1607,7 @@ public class CloudSyncManager {
                 String pid = o.optString("profileId", "");
                 String name = o.optString("name", "Scholar");
                 if (name.contains("@")) name = "Scholar";
-                boolean isMe = (!myAccountKey.isEmpty() && myAccountKey.equals(id))
+                boolean isMe = (!myUid.isEmpty() && myUid.equals(id))
                         || (!pid.isEmpty() && pid.equalsIgnoreCase(myProfileId));
                 restored.add(new ChallengerEntry(
                         id,

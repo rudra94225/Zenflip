@@ -1,22 +1,25 @@
 package com.zenflip.focus;
 
-import android.util.Patterns;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Deterministic cross-device identity & strict username validation utilities.
- * - Derives Firebase-safe 24-hex accountKey and default ZF-XXXXXX Profile ID from SHA-256(email)
+ * Local identity & strict username validation utilities (100% pure Java, JVM-testable).
+ * - Uses domain-salted SHA-256 strictly on-device to derive a default ZF-XXXXXX Profile ID.
+ * - Cloud records are keyed by Firebase Auth UID (never by an email hash).
  * - Normalizes usernames into canonical Firebase-safe keys (`^[a-z0-9]{3,24}$`) so lookalikes
- *   (e.g., "Aarav_M" vs "aaravm" vs "Aarav.M") cannot spoof existing users or bots
- * - Blocks email addresses from being used as public usernames
+ *   (e.g., "Aarav_M" vs "aaravm" vs "Aarav.M") cannot spoof existing users or bots.
+ * - Blocks email addresses from being used as public usernames.
  */
 public final class AccountIdentity {
 
     private static final String ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final String LOCAL_ID_SALT = "zenflip-local-profile-v2::";
+    private static final Pattern EMAIL_PATTERN = Pattern.compile(
+            "^[A-Za-z0-9+_.-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$"
+    );
     private static final Pattern ALLOWED_USERNAME_CHARS = Pattern.compile("^[A-Za-z0-9._\\- ]{3,24}$");
     private static final Pattern MULTI_SPACE = Pattern.compile("\\s+");
 
@@ -32,7 +35,8 @@ public final class AccountIdentity {
         String norm = normalizeEmail(raw);
         return !norm.isEmpty()
                 && norm.length() <= 128
-                && Patterns.EMAIL_ADDRESS.matcher(norm).matches();
+                && !norm.contains("..")
+                && EMAIL_PATTERN.matcher(norm).matches();
     }
 
     public static String cleanDisplayUsername(String raw) {
@@ -63,7 +67,7 @@ public final class AccountIdentity {
         if (clean.isEmpty()) {
             return "Please enter a username.";
         }
-        if (clean.contains("@") || Patterns.EMAIL_ADDRESS.matcher(clean).matches()) {
+        if (clean.contains("@") || EMAIL_PATTERN.matcher(clean).matches()) {
             return "Do not use an email address as your public username.";
         }
         if (clean.length() < 3 || clean.length() > 24) {
@@ -83,7 +87,7 @@ public final class AccountIdentity {
     }
 
     /**
-     * Masks an email address for extra privacy when displaying to the user themselves.
+     * Masks an email address for local private display to the user themselves.
      */
     public static String maskEmailForPrivateDisplay(String rawEmail) {
         String norm = normalizeEmail(rawEmail);
@@ -96,13 +100,13 @@ public final class AccountIdentity {
     }
 
     /**
-     * Returns the first 24 lowercase hex characters of SHA-256(normalizedEmail).
-     * Strictly matches Firebase key validation: ^[a-f0-9]{24}$.
+     * Local-only domain-salted identifier derived from normalized email.
+     * NEVER published to Firebase RTDB or shared with other users.
      */
     public static String deriveAccountKey(String email) {
         String norm = normalizeEmail(email);
         if (norm.isEmpty()) return "";
-        byte[] digest = sha256(norm);
+        byte[] digest = sha256(LOCAL_ID_SALT + norm);
         StringBuilder hex = new StringBuilder(24);
         for (int i = 0; i < 12 && i < digest.length; i++) {
             int b = digest[i] & 0xFF;
@@ -114,12 +118,12 @@ public final class AccountIdentity {
 
     /**
      * Derives a deterministic default Profile ID ("ZF-" + 6 uppercase alphanumeric chars)
-     * from the SHA-256 hash of the normalized email.
+     * from a domain-salted SHA-256 hash of the normalized email.
      */
     public static String deriveDefaultProfileId(String email) {
         String norm = normalizeEmail(email);
         if (norm.isEmpty()) return "ZF-000000";
-        byte[] digest = sha256(norm);
+        byte[] digest = sha256(LOCAL_ID_SALT + norm);
         StringBuilder sb = new StringBuilder("ZF-");
         for (int i = 0; i < 6; i++) {
             int idx = (digest[12 + i] & 0xFF) % ID_ALPHABET.length();

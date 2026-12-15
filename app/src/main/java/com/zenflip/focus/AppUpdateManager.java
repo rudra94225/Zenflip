@@ -32,6 +32,7 @@ import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -48,31 +49,18 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Seamless In-App Auto-Updater for ZenFlip (Zero Browser Redirects, In-Place Install).
- *
- * Resilient Dual-Engine Release Resolution (Fixes Jio/CGNAT API 403 Rate Limits & False Offline Errors):
- * 1. Primary (Zero Rate-Limit): Resolves latest release tag via GitHub Web redirect
- *    (`https://github.com/rudra94225/Zenflip/releases/latest` -> `/releases/tag/<TAG>`)
- *    and parses the exact `.apk` download link from `/releases/expanded_assets/<TAG>`.
- * 2. Enrichment & Fallback: Queries GitHub REST API (`/releases/latest` and `/releases?per_page=1`)
- *    for full release notes, exact byte sizes, and pre-releases when not rate-limited.
- *
- * - Auto-checks every 3 days (or on next app open if "Remind Me Later" was selected).
- * - Downloads via 4-way parallel Range chunking (128 KB buffers) with single-stream fallback.
- * - Verifies APK size + ZIP magic header before launching FileProvider in-place installer.
+ * Seamless In-App Auto-Updater for ZenFlip (Zero Browser Redirects, In-Place Install, SHA-256 Verified).
+ * - Checks GitHub Releases via REST API with a zero-rate-limit GitHub Web fallback.
+ * - Downloads APKs via 4-way parallel Range chunking (128 KB buffers) with single-stream fallback.
+ * - Verifies cryptographic SHA-256 hash against the published `.apk.sha256` release asset (or
+ *   release-note checksum) using constant-time comparison before launching FileProvider install.
  * - Preserves 100% of SharedPreferences, databases, and onboarding/tutorial state.
  */
 public class AppUpdateManager {
 
-    /**
-     * Public GitHub Releases page URL (zero API rate limit on mobile CGNAT networks).
-     */
     public static final String GITHUB_RELEASES_PAGE_URL =
             "https://github.com/rudra94225/Zenflip/releases/latest";
 
-    /**
-     * GitHub Releases REST API endpoint (used for release notes enrichment & fallback).
-     */
     public static final String GITHUB_RELEASES_API_URL =
             "https://api.github.com/repos/rudra94225/Zenflip/releases/latest";
 
@@ -92,9 +80,9 @@ public class AppUpdateManager {
     private static final int CONNECT_TIMEOUT_MS = 12_000;
     private static final int READ_TIMEOUT_MS = 20_000;
     private static final int API_ENRICH_TIMEOUT_MS = 6_000;
-    private static final int STREAM_BUFFER_BYTES = 128 * 1024; // 128 KB fast buffer
+    private static final int STREAM_BUFFER_BYTES = 128 * 1024;
     private static final int PARALLEL_CHUNKS = 4;
-    private static final long MIN_PARALLEL_BYTES = 1024L * 1024L; // 1 MB
+    private static final long MIN_PARALLEL_BYTES = 1024L * 1024L;
     private static final long MIN_VALID_APK_BYTES = 100_000L;
     private static final int MAX_REDIRECTS = 6;
 
@@ -109,8 +97,12 @@ public class AppUpdateManager {
             Pattern.compile("(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?");
     private static final Pattern APK_HREF_PATTERN =
             Pattern.compile("href\\s*=\\s*\"([^\"]+\\.apk)\"", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SHA256_HREF_PATTERN =
+            Pattern.compile("href\\s*=\\s*\"([^\"]+\\.sha256)\"", Pattern.CASE_INSENSITIVE);
     private static final Pattern TAG_SEGMENT_PATTERN =
             Pattern.compile("/releases/tag/([^/?#]+)");
+    private static final Pattern SHA256_HEX_PATTERN =
+            Pattern.compile("\\b([a-fA-F0-9]{64})\\b");
 
     public static class ReleaseInfo {
         public final String tagName;
@@ -120,10 +112,12 @@ public class AppUpdateManager {
         public final String apkFileName;
         public final long apkSizeBytes;
         public final long publishedAtMillis;
+        public final String sha256AssetUrl;
+        public final String inlineSha256Hex;
 
         public ReleaseInfo(String tagName, String releaseName, String releaseNotes,
                            String apkDownloadUrl, String apkFileName, long apkSizeBytes,
-                           long publishedAtMillis) {
+                           long publishedAtMillis, String sha256AssetUrl, String inlineSha256Hex) {
             this.tagName = tagName;
             this.releaseName = releaseName;
             this.releaseNotes = releaseNotes;
@@ -131,6 +125,8 @@ public class AppUpdateManager {
             this.apkFileName = apkFileName;
             this.apkSizeBytes = apkSizeBytes;
             this.publishedAtMillis = publishedAtMillis;
+            this.sha256AssetUrl = sha256AssetUrl != null ? sha256AssetUrl : "";
+            this.inlineSha256Hex = inlineSha256Hex != null ? inlineSha256Hex : "";
         }
     }
 
@@ -192,10 +188,7 @@ public class AppUpdateManager {
                 String owner = ownerRepo[0];
                 String repo = ownerRepo[1];
 
-                // Step 1: Try GitHub REST API first (gives release notes + byte sizes when not rate-limited)
                 FetchOutcome apiOutcome = fetchViaGitHubApi(owner, repo, false);
-
-                // Step 2: If API returned 404 (maybe only pre-release exists), try /releases?per_page=1
                 if (apiOutcome.release == null && apiOutcome.httpCode == 404) {
                     FetchOutcome listOutcome = fetchViaGitHubApi(owner, repo, true);
                     if (listOutcome.release != null) {
@@ -203,7 +196,6 @@ public class AppUpdateManager {
                     }
                 }
 
-                // Step 3: ZERO-RATE-LIMIT GitHub Web Fallback (handles Jio/Airtel CGNAT 403 rate limits!)
                 ReleaseInfo resolved = apiOutcome.release;
                 boolean reachableServer = apiOutcome.serverReached;
                 boolean noReleasePublished = (apiOutcome.httpCode == 404);
@@ -328,6 +320,7 @@ public class AppUpdateManager {
         String bestApkUrl = "";
         String bestApkName = "";
         long bestApkSize = 0L;
+        String bestShaUrl = "";
 
         if (assets != null) {
             for (int i = 0; i < assets.length(); i++) {
@@ -335,13 +328,18 @@ public class AppUpdateManager {
                 if (asset == null) continue;
                 String name = asset.optString("name", "");
                 String dlUrl = asset.optString("browser_download_url", "");
-                if (name.toLowerCase(Locale.US).endsWith(".apk") && !dlUrl.isEmpty()) {
-                    boolean isPreferred = name.toLowerCase(Locale.US).contains("signed")
-                            || name.toLowerCase(Locale.US).contains("release");
+                String lower = name.toLowerCase(Locale.US);
+                if (lower.endsWith(".apk") && !dlUrl.isEmpty()) {
+                    boolean isPreferred = lower.contains("signed") || lower.contains("release");
                     if (bestApkUrl.isEmpty() || isPreferred) {
                         bestApkUrl = dlUrl;
                         bestApkName = name;
                         bestApkSize = asset.optLong("size", 0L);
+                    }
+                } else if (lower.endsWith(".sha256") && !dlUrl.isEmpty()) {
+                    boolean isPreferred = lower.contains("signed") || lower.contains("apk");
+                    if (bestShaUrl.isEmpty() || isPreferred) {
+                        bestShaUrl = dlUrl;
                     }
                 }
             }
@@ -351,6 +349,7 @@ public class AppUpdateManager {
             return null;
         }
 
+        String inlineSha = extractSha256Hex(body);
         String cleanNotes = body.isEmpty()
                 ? "Includes the latest performance improvements, refinements, and fixes."
                 : cleanMarkdownNotes(body);
@@ -362,16 +361,12 @@ public class AppUpdateManager {
                 bestApkUrl,
                 bestApkName,
                 bestApkSize,
-                publishedAtMs
+                publishedAtMs,
+                bestShaUrl,
+                inlineSha
         );
     }
 
-    /**
-     * Zero-rate-limit GitHub Web resolver:
-     * 1. Hits https://github.com/{owner}/{repo}/releases/latest (302 -> /releases/tag/{TAG})
-     * 2. Fetches https://github.com/{owner}/{repo}/releases/expanded_assets/{TAG} to extract the .apk URL.
-     * Works reliably on shared mobile carrier IPs (Jio/Airtel/Vi CGNAT) where api.github.com returns 403.
-     */
     private FetchOutcome fetchViaGitHubWeb(String owner, String repo) {
         HttpURLConnection conn = null;
         try {
@@ -399,7 +394,6 @@ public class AppUpdateManager {
                 if (tm.find()) {
                     tag = Uri.decode(tm.group(1));
                 } else if (location.endsWith("/releases") || location.contains("/releases?")) {
-                    // Repo has no releases published yet
                     return new FetchOutcome(null, true, code, true);
                 }
             }
@@ -408,7 +402,6 @@ public class AppUpdateManager {
                 return new FetchOutcome(null, true, code, true);
             }
 
-            // Fetch expanded_assets HTML fragment for this tag to locate the exact .apk download URL
             String assetsUrl = "https://github.com/" + owner + "/" + repo
                     + "/releases/expanded_assets/" + Uri.encode(tag);
             conn = (HttpURLConnection) new URL(assetsUrl).openConnection();
@@ -441,19 +434,37 @@ public class AppUpdateManager {
                 return new FetchOutcome(null, true, 200, true);
             }
 
+            String bestShaHref = "";
+            Matcher sm = SHA256_HREF_PATTERN.matcher(html);
+            while (sm.find()) {
+                String href = sm.group(1);
+                if (href == null || href.isEmpty()) continue;
+                boolean preferred = href.toLowerCase(Locale.US).contains("signed")
+                        || href.toLowerCase(Locale.US).contains("apk");
+                if (bestShaHref.isEmpty() || preferred) {
+                    bestShaHref = href;
+                }
+            }
+
             String fullApkUrl = bestHref.startsWith("http")
                     ? bestHref
                     : ("https://github.com" + (bestHref.startsWith("/") ? bestHref : "/" + bestHref));
+            String fullShaUrl = bestShaHref.isEmpty() ? ""
+                    : (bestShaHref.startsWith("http")
+                    ? bestShaHref
+                    : ("https://github.com" + (bestShaHref.startsWith("/") ? bestShaHref : "/" + bestShaHref)));
             String fileName = fullApkUrl.substring(fullApkUrl.lastIndexOf('/') + 1);
 
             ReleaseInfo info = new ReleaseInfo(
                     tag,
                     "ZenFlip " + tag,
-                    "New ZenFlip build (" + tag + ") is ready for fast in-app installation. Your data and settings will be preserved.",
+                    "New ZenFlip build (" + tag + ") is ready for verified in-app installation. Your data and settings will be preserved.",
                     fullApkUrl,
                     fileName,
                     0L,
-                    0L
+                    0L,
+                    fullShaUrl,
+                    ""
             );
             return new FetchOutcome(info, true, 200, false);
         } catch (Exception e) {
@@ -576,7 +587,7 @@ public class AppUpdateManager {
         return -1L;
     }
 
-    private int[] parseVersionParts(String raw) {
+    public static int[] parseVersionParts(String raw) {
         int[] out = new int[]{0, 0, 0};
         if (raw == null) return out;
         String cleaned = raw.trim();
@@ -593,6 +604,54 @@ public class AppUpdateManager {
             }
         }
         return out;
+    }
+
+    /**
+     * Extracts the first 64-character lowercase SHA-256 hex digest from a checksum file or text line.
+     */
+    public static String extractSha256Hex(String text) {
+        if (text == null || text.isEmpty()) return "";
+        Matcher m = SHA256_HEX_PATTERN.matcher(text);
+        if (m.find()) {
+            return m.group(1).toLowerCase(Locale.US);
+        }
+        return "";
+    }
+
+    /**
+     * Computes the lowercase hex SHA-256 hash of a file using streaming 128 KB chunks.
+     */
+    public static String computeFileSha256Hex(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] buf = new byte[STREAM_BUFFER_BYTES];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(file), STREAM_BUFFER_BYTES)) {
+            int read;
+            while ((read = in.read(buf)) != -1) {
+                digest.update(buf, 0, read);
+            }
+        }
+        byte[] hash = digest.digest();
+        StringBuilder sb = new StringBuilder(64);
+        for (byte b : hash) {
+            int v = b & 0xFF;
+            if (v < 16) sb.append('0');
+            sb.append(Integer.toHexString(v));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Constant-time SHA-256 digest comparison (case-insensitive hex).
+     */
+    public static boolean sha256MatchesConstantTime(String expectedHex, String actualHex) {
+        if (expectedHex == null || actualHex == null) return false;
+        String exp = expectedHex.trim().toLowerCase(Locale.US);
+        String act = actualHex.trim().toLowerCase(Locale.US);
+        if (exp.length() != 64 || act.length() != 64) return false;
+        return MessageDigest.isEqual(
+                exp.getBytes(StandardCharsets.US_ASCII),
+                act.getBytes(StandardCharsets.US_ASCII)
+        );
     }
 
     private long parseIso8601Millis(String iso) {
@@ -617,7 +676,7 @@ public class AppUpdateManager {
         return s;
     }
 
-    // ==================== FAST HIGH-SPEED DOWNLOAD ENGINE ====================
+    // ==================== FAST HIGH-SPEED DOWNLOAD + SHA-256 INTEGRITY ENGINE ====================
 
     public boolean isDownloading() {
         return downloadInFlight.get();
@@ -652,6 +711,21 @@ public class AppUpdateManager {
             }
 
             try {
+                // Step 1: Fetch expected SHA-256 checksum if the release published a .sha256 asset or inline hash
+                String expectedSha256 = release.inlineSha256Hex;
+                boolean shaAssetPublished = release.sha256AssetUrl != null && !release.sha256AssetUrl.isEmpty();
+                if (shaAssetPublished) {
+                    String fetched = fetchExpectedSha256FromUrl(release.sha256AssetUrl);
+                    if (fetched.isEmpty()) {
+                        if (!downloadCancelled.get() && callback != null) {
+                            mainHandler.post(() -> callback.onError("Could not download SHA-256 verification file. Please try again."));
+                        }
+                        return;
+                    }
+                    expectedSha256 = fetched;
+                }
+
+                // Step 2: Download the APK via parallel chunked streaming (or single-stream fallback)
                 ProbeResult probe = probeFinalDownloadUrl(release.apkDownloadUrl, release.apkSizeBytes);
                 if (downloadCancelled.get()) {
                     cleanupFileQuietly(partFile);
@@ -673,10 +747,11 @@ public class AppUpdateManager {
                     return;
                 }
 
-                if (!downloaded || !verifyApkIntegrity(partFile, probe.contentLength)) {
+                // Step 3: Verify size, ZIP/APK header, AND cryptographic SHA-256 digest!
+                if (!downloaded || !verifyApkIntegrity(partFile, probe.contentLength, expectedSha256)) {
                     cleanupFileQuietly(partFile);
                     if (callback != null) {
-                        mainHandler.post(() -> callback.onError("Downloaded APK failed integrity check. Please try again."));
+                        mainHandler.post(() -> callback.onError("Downloaded APK failed SHA-256 integrity verification. Please retry."));
                     }
                     return;
                 }
@@ -704,6 +779,26 @@ public class AppUpdateManager {
                 downloadInFlight.set(false);
             }
         });
+    }
+
+    private String fetchExpectedSha256FromUrl(String shaUrl) {
+        HttpURLConnection conn = null;
+        try {
+            conn = openConnectionFollowingRedirects(shaUrl, null);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) return "";
+            String body = readStreamToString(conn.getInputStream());
+            return extractSha256Hex(body);
+        } catch (Exception ignored) {
+            return "";
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
     }
 
     private static class ProbeResult {
@@ -971,7 +1066,7 @@ public class AppUpdateManager {
         }
     }
 
-    private boolean verifyApkIntegrity(File file, long expectedBytes) {
+    private boolean verifyApkIntegrity(File file, long expectedBytes, String expectedSha256Hex) {
         if (file == null || !file.exists()) return false;
         long len = file.length();
         if (len < MIN_VALID_APK_BYTES) return false;
@@ -980,10 +1075,22 @@ public class AppUpdateManager {
         try (FileInputStream fis = new FileInputStream(file)) {
             byte[] header = new byte[4];
             if (fis.read(header) != 4) return false;
-            return header[0] == 0x50 && header[1] == 0x4B && header[2] == 0x03 && header[3] == 0x04;
+            if (header[0] != 0x50 || header[1] != 0x4B || header[2] != 0x03 || header[3] != 0x04) {
+                return false;
+            }
         } catch (Exception e) {
             return false;
         }
+
+        if (expectedSha256Hex != null && !expectedSha256Hex.trim().isEmpty()) {
+            try {
+                String actualHash = computeFileSha256Hex(file);
+                return sha256MatchesConstantTime(expectedSha256Hex, actualHash);
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void copyFile(File src, File dst) throws IOException {

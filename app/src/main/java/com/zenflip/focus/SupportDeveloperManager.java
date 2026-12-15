@@ -21,28 +21,24 @@ import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.MutableData;
-import com.google.firebase.database.Query;
-import com.google.firebase.database.Transaction;
 import com.google.firebase.database.ValueEventListener;
 
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Anti-Cheat Real-Receipt "Support Developer" Engine for ZenFlip:
+ * Anti-Cheat Server-Verified "Support Developer" Engine for ZenFlip:
  * - Flexible amount input: any integer from ₹10 to ₹100 INR (plus 3 quick presets: ₹10, ₹50, ₹100).
  * - Tiered hide duration strictly calculated from the ACTUALLY RECEIVED verified amount:
  *     * ₹10 to ₹50  -> 5 months  (150 days)
  *     * ₹51 to ₹89  -> 8 months  (240 days; covers ₹60–₹80 tier)
  *     * ₹90 to ₹100 -> 1.5 years (548 days / 18 months)
- * - ZERO self-confirm button and ZERO blind trust of UPI redirect / onActivityResult strings.
- * - Verifies ONLY ONCE after a user initiates payment (30-minute active verification window;
- *   if payment fails, tapping Pay again immediately replaces the session with zero waiting).
+ * - ZERO client read/write access to `payment_receipts`: clients cannot browse or steal another
+ *   user's receipt. Clients only register their own owner-bound `pending_support_intents/{refCode}`
+ *   and listen exclusively to their own private `users/{auth.uid}/verified_support` node (admin-write only).
+ * - UPI ID is injected at build time via `BuildConfig.DEVELOPER_UPI_ID` (never hardcoded in public source).
  * - NEVER checks the server on normal app opens: once verified, `isSupportHiddenByPayment()` is a
  *   pure instant local timestamp check (`now < verifiedSupportUntilMillis`).
  */
@@ -63,9 +59,6 @@ public class SupportDeveloperManager {
     public static final long HIDE_TIER_10_TO_50_MS = 5L * 30L * 24L * 60L * 60L * 1000L;   // 5 months (150 days)
     public static final long HIDE_TIER_60_TO_80_MS = 8L * 30L * 24L * 60L * 60L * 1000L;   // 8 months (240 days)
     public static final long HIDE_TIER_90_TO_100_MS = 548L * 24L * 60L * 60L * 1000L;      // 1.5 years (~18 months)
-
-    /** Developer UPI ID pre-filled in every UPI app redirect. */
-    public static final String DEVELOPER_UPI_ID = "7860794225@fam";
 
     /** Payee display name passed to UPI apps. */
     public static final String DEVELOPER_PAYEE_NAME = "Rudra Pratap";
@@ -105,13 +98,10 @@ public class SupportDeveloperManager {
     private long foregroundStartElapsedMs = 0L;
     private PromptEligibilityCallback eligibilityCallback;
 
-    // Short-lived one-time verification listener state (ONLY active during an initiated payment)
-    private Query activeReceiptsQuery;
-    private ValueEventListener activeReceiptsListener;
+    // Short-lived one-time verification listener state (ONLY listens to private users/{auth.uid}/verified_support)
     private DatabaseReference activeUserVerifiedRef;
     private ValueEventListener activeUserVerifiedListener;
     private VerificationListener activeUiListener;
-    private final AtomicBoolean claimInFlight = new AtomicBoolean(false);
     private boolean verificationActive = false;
 
     private final Runnable checkpointRunnable = new Runnable() {
@@ -142,6 +132,15 @@ public class SupportDeveloperManager {
 
     public void setEligibilityCallback(PromptEligibilityCallback callback) {
         this.eligibilityCallback = callback;
+    }
+
+    /**
+     * Returns the build-time injected UPI ID (from GitHub Actions / local env DEVELOPER_UPI_ID),
+     * or empty string when built from public source without secrets.
+     */
+    public static String getConfiguredUpiId() {
+        String id = BuildConfig.DEVELOPER_UPI_ID;
+        return id == null ? "" : id.trim();
     }
 
     public static boolean isValidAmountInr(int amount) {
@@ -288,7 +287,7 @@ public class SupportDeveloperManager {
         long startedAtMs = System.currentTimeMillis();
 
         prefs.savePendingPaymentSession(refCode, amount, startedAtMs);
-        attachOneTimeReceiptListener(refCode, amount, startedAtMs, listener);
+        attachOneTimeVerifiedSupportListener(refCode, amount, startedAtMs, listener);
 
         if (launchUpiApp && activity != null) {
             launchUpiPaymentIntent(activity, amount, refCode);
@@ -298,24 +297,23 @@ public class SupportDeveloperManager {
 
     /**
      * Resumes an already-initiated (<30 min old) payment check once when returning from the UPI app
-     * or reopening ZenFlip while the Apps Script email check completes. Never runs on normal opens.
+     * or reopening ZenFlip while the server-side Apps Script completes. Never runs on normal opens.
      */
     public void resumePendingPaymentVerificationIfAny(@Nullable VerificationListener listener) {
         if (!hasActivePendingPaymentSession()) return;
         String ref = prefs.getPendingPaymentRef();
         int amt = prefs.getPendingPaymentAmount();
         long startMs = prefs.getPendingPaymentStartMillis();
-        attachOneTimeReceiptListener(ref, amt, startMs, listener);
+        attachOneTimeVerifiedSupportListener(ref, amt, startMs, listener);
     }
 
-    private void attachOneTimeReceiptListener(String refCode,
-                                              int expectedAmountInr,
-                                              long startedAtMs,
-                                              @Nullable VerificationListener listener) {
+    private void attachOneTimeVerifiedSupportListener(String refCode,
+                                                      int expectedAmountInr,
+                                                      long startedAtMs,
+                                                      @Nullable VerificationListener listener) {
         detachFirebaseListenersOnly();
         activeUiListener = listener;
         verificationActive = true;
-        claimInFlight.set(false);
 
         long remainingWindowMs = Math.max(15_000L, (startedAtMs + PENDING_VERIFY_WINDOW_MS) - System.currentTimeMillis());
         handler.removeCallbacks(verificationTimeoutRunnable);
@@ -327,18 +325,19 @@ public class SupportDeveloperManager {
 
         cloudSync.withAuthenticatedDatabase(new CloudSyncManager.OnDatabaseReadyCallback() {
             @Override
-            public void onReady(FirebaseDatabase database, String accountKey) {
+            public void onReady(FirebaseDatabase database, String authUid) {
                 if (!verificationActive) return;
-                if (accountKey == null || accountKey.isEmpty()) {
+                if (authUid == null || authUid.isEmpty()) {
                     if (activeUiListener != null) {
-                        activeUiListener.onVerificationStatus("Sign in with your profile email first to verify payment.");
+                        activeUiListener.onVerificationStatus("Sign in with your profile first to verify payment.");
                     }
                     return;
                 }
 
+                // Register owner-bound pending intent for server-side Apps Script matching
                 try {
                     Map<String, Object> intentPayload = new HashMap<>();
-                    intentPayload.put("accountKey", accountKey);
+                    intentPayload.put("ownerUid", authUid);
                     intentPayload.put("username", prefs.getUserNickname());
                     intentPayload.put("amountInr", expectedAmountInr);
                     intentPayload.put("createdAtMillis", startedAtMs);
@@ -348,16 +347,29 @@ public class SupportDeveloperManager {
                 } catch (Exception ignored) {
                 }
 
-                // Listener 1: Real-time server-verified receipts pushed by Google Apps Script
-                activeReceiptsQuery = database.getReference("payment_receipts")
-                        .orderByChild("receivedAtMillis")
-                        .limitToLast(15);
-
-                activeReceiptsListener = new ValueEventListener() {
+                // Listen EXCLUSIVELY to this user's own server-written `users/{auth.uid}/verified_support`
+                activeUserVerifiedRef = database.getReference("users")
+                        .child(authUid)
+                        .child("verified_support");
+                activeUserVerifiedListener = new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (!verificationActive || isSupportHiddenByPayment()) return;
-                        tryMatchAndClaimReceipt(database, snapshot, accountKey, refCode, expectedAmountInr, startedAtMs);
+                        if (!verificationActive || !snapshot.exists()) return;
+                        long untilMs = readLongSafe(snapshot.child("verifiedUntilMillis").getValue(), 0L);
+                        int amt = (int) readLongSafe(snapshot.child("amountInr").getValue(), expectedAmountInr);
+                        long receivedAt = readLongSafe(snapshot.child("receivedAtMillis").getValue(), 0L);
+                        String receiptId = snapshot.child("receiptId").getValue(String.class);
+                        long now = System.currentTimeMillis();
+
+                        if (amt >= MIN_SUPPORT_AMOUNT_INR && untilMs > now) {
+                            completeVerifiedPayment(amt, untilMs, receiptId != null ? receiptId : "server_verified");
+                        } else if (amt >= MIN_SUPPORT_AMOUNT_INR
+                                && receivedAt >= (startedAtMs - RECEIPT_CLOCK_SKEW_GRACE_MS)) {
+                            long computedUntil = receivedAt + computeHideDurationMillis(amt);
+                            if (computedUntil > now) {
+                                completeVerifiedPayment(amt, computedUntil, receiptId != null ? receiptId : "server_verified");
+                            }
+                        }
                     }
 
                     @Override
@@ -367,36 +379,6 @@ public class SupportDeveloperManager {
                         }
                     }
                 };
-                activeReceiptsQuery.addValueEventListener(activeReceiptsListener);
-
-                // Listener 2: Direct admin-verified override at users/{accountKey}/verified_support
-                activeUserVerifiedRef = database.getReference("users")
-                        .child(accountKey)
-                        .child("verified_support");
-                activeUserVerifiedListener = new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (!verificationActive || !snapshot.exists()) return;
-                        long untilMs = readLongSafe(snapshot.child("verifiedUntilMillis").getValue(), 0L);
-                        int amt = (int) readLongSafe(snapshot.child("amountInr").getValue(), expectedAmountInr);
-                        long now = System.currentTimeMillis();
-                        if (untilMs > now && amt >= MIN_SUPPORT_AMOUNT_INR) {
-                            completeVerifiedPayment(amt, untilMs, "admin_verified");
-                        } else if (amt >= MIN_SUPPORT_AMOUNT_INR) {
-                            long receivedAt = readLongSafe(snapshot.child("receivedAtMillis").getValue(), 0L);
-                            if (receivedAt >= (startedAtMs - RECEIPT_CLOCK_SKEW_GRACE_MS)) {
-                                long computedUntil = receivedAt + computeHideDurationMillis(amt);
-                                if (computedUntil > now) {
-                                    completeVerifiedPayment(amt, computedUntil, "admin_verified");
-                                }
-                            }
-                        }
-                    }
-
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                    }
-                };
                 activeUserVerifiedRef.addValueEventListener(activeUserVerifiedListener);
             }
 
@@ -404,97 +386,6 @@ public class SupportDeveloperManager {
             public void onUnavailable(String reason) {
                 if (verificationActive && activeUiListener != null) {
                     activeUiListener.onVerificationStatus(reason);
-                }
-            }
-        });
-    }
-
-    private void tryMatchAndClaimReceipt(FirebaseDatabase database,
-                                         DataSnapshot listSnap,
-                                         String accountKey,
-                                         String expectedRefCode,
-                                         int expectedAmountInr,
-                                         long startedAtMs) {
-        if (!claimInFlight.compareAndSet(false, true)) return;
-
-        DataSnapshot bestMatch = null;
-        int bestAmount = 0;
-
-        for (DataSnapshot receipt : listSnap.getChildren()) {
-            String existingClaimer = receipt.child("claimedBy").getValue(String.class);
-            if (existingClaimer != null && !existingClaimer.trim().isEmpty()) {
-                if (accountKey.equals(existingClaimer)) {
-                    int amt = (int) readLongSafe(receipt.child("amountInr").getValue(), 0L);
-                    long recMs = readLongSafe(receipt.child("receivedAtMillis").getValue(), System.currentTimeMillis());
-                    if (amt >= MIN_SUPPORT_AMOUNT_INR && recMs >= (startedAtMs - RECEIPT_CLOCK_SKEW_GRACE_MS)) {
-                        long until = recMs + computeHideDurationMillis(amt);
-                        claimInFlight.set(false);
-                        completeVerifiedPayment(amt, until, receipt.getKey());
-                        return;
-                    }
-                }
-                continue;
-            }
-
-            long receivedAtMs = readLongSafe(receipt.child("receivedAtMillis").getValue(), 0L);
-            int receivedAmountInr = (int) readLongSafe(receipt.child("amountInr").getValue(), 0L);
-            String receiptRef = receipt.child("refCode").getValue(String.class);
-
-            if (receivedAmountInr < MIN_SUPPORT_AMOUNT_INR) continue;
-            if (receivedAtMs < (startedAtMs - RECEIPT_CLOCK_SKEW_GRACE_MS)) continue;
-
-            boolean hasRefMatch = false;
-            if (receiptRef != null && !receiptRef.trim().isEmpty()) {
-                if (expectedRefCode.equalsIgnoreCase(receiptRef.trim())) {
-                    hasRefMatch = true;
-                } else {
-                    continue;
-                }
-            }
-
-            if (hasRefMatch || receivedAmountInr == expectedAmountInr) {
-                bestMatch = receipt;
-                bestAmount = receivedAmountInr;
-                if (hasRefMatch) break;
-            }
-        }
-
-        if (bestMatch == null || bestMatch.getKey() == null) {
-            claimInFlight.set(false);
-            return;
-        }
-
-        final String receiptId = bestMatch.getKey();
-        final int verifiedAmount = bestAmount;
-        final long receivedAtMs = readLongSafe(bestMatch.child("receivedAtMillis").getValue(), System.currentTimeMillis());
-
-        DatabaseReference claimRef = database.getReference("payment_receipts")
-                .child(receiptId)
-                .child("claimedBy");
-
-        claimRef.runTransaction(new Transaction.Handler() {
-            @NonNull
-            @Override
-            public Transaction.Result doTransaction(@NonNull MutableData currentData) {
-                Object val = currentData.getValue();
-                if (val != null && !String.valueOf(val).isEmpty()) {
-                    return Transaction.abort();
-                }
-                currentData.setValue(accountKey);
-                return Transaction.success(currentData);
-            }
-
-            @Override
-            public void onComplete(@Nullable DatabaseError error, boolean committed, @Nullable DataSnapshot currentData) {
-                claimInFlight.set(false);
-                if (error == null && committed) {
-                    long baseTime = Math.max(receivedAtMs, startedAtMs);
-                    long hideUntilMs = baseTime + computeHideDurationMillis(verifiedAmount);
-                    try {
-                        database.getReference("pending_support_intents").child(expectedRefCode).removeValue();
-                    } catch (Exception ignored) {
-                    }
-                    completeVerifiedPayment(verifiedAmount, hideUntilMs, receiptId);
                 }
             }
         });
@@ -513,7 +404,6 @@ public class SupportDeveloperManager {
     public void stopPaymentVerification(boolean clearPendingSession) {
         verificationActive = false;
         activeUiListener = null;
-        claimInFlight.set(false);
         handler.removeCallbacks(verificationTimeoutRunnable);
         detachFirebaseListenersOnly();
         if (clearPendingSession) {
@@ -522,31 +412,31 @@ public class SupportDeveloperManager {
     }
 
     private void detachFirebaseListenersOnly() {
-        if (activeReceiptsQuery != null && activeReceiptsListener != null) {
-            try {
-                activeReceiptsQuery.removeEventListener(activeReceiptsListener);
-            } catch (Exception ignored) {
-            }
-        }
         if (activeUserVerifiedRef != null && activeUserVerifiedListener != null) {
             try {
                 activeUserVerifiedRef.removeEventListener(activeUserVerifiedListener);
             } catch (Exception ignored) {
             }
         }
-        activeReceiptsQuery = null;
-        activeReceiptsListener = null;
         activeUserVerifiedRef = null;
         activeUserVerifiedListener = null;
     }
 
     /**
      * Redirects directly to the user's UPI payment app (or multi-app chooser if 2+ UPI apps exist)
-     * with exact amount (₹10–₹100), UPI ID (7860794225@fam), payee name, and unique refCode pre-filled.
+     * with exact amount (₹10–₹100), build-injected UPI ID, payee name, and unique refCode pre-filled.
      */
     public boolean launchUpiPaymentIntent(Activity activity, int selectedAmountInr, String refCode) {
         if (activity == null) return false;
         int amount = sanitizeAmountInr(selectedAmountInr);
+        String upiId = getConfiguredUpiId();
+        if (upiId.isEmpty()) {
+            Toast.makeText(activity,
+                    "Scan the UPI QR code below to pay ₹" + amount + ".",
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
+
         String note = (refCode != null && !refCode.isEmpty())
                 ? (refCode + " ZenFlip Support")
                 : "Support ZenFlip Developer";
@@ -554,7 +444,7 @@ public class SupportDeveloperManager {
         Uri upiUri = new Uri.Builder()
                 .scheme("upi")
                 .authority("pay")
-                .appendQueryParameter("pa", DEVELOPER_UPI_ID.trim())
+                .appendQueryParameter("pa", upiId)
                 .appendQueryParameter("pn", DEVELOPER_PAYEE_NAME)
                 .appendQueryParameter("am", String.valueOf(amount))
                 .appendQueryParameter("cu", "INR")
@@ -623,7 +513,7 @@ public class SupportDeveloperManager {
      */
     public static void openBugReportEmail(Activity activity) {
         if (activity == null) return;
-        String versionName = "5.2.0";
+        String versionName = "5.2.2";
         try {
             PackageInfo pi = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
             if (pi.versionName != null && !pi.versionName.isEmpty()) {
@@ -639,7 +529,6 @@ public class SupportDeveloperManager {
                 + "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n"
                 + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n";
 
-        // Try launching Gmail compose directly first
         Intent gmailIntent = new Intent(Intent.ACTION_SENDTO);
         gmailIntent.setData(Uri.parse("mailto:"));
         gmailIntent.setPackage("com.google.android.gm");
@@ -653,7 +542,6 @@ public class SupportDeveloperManager {
         } catch (Exception ignored) {
         }
 
-        // Clean fallback to any installed email client
         Intent fallback = new Intent(Intent.ACTION_SENDTO);
         fallback.setData(Uri.parse("mailto:" + Uri.encode(DEVELOPER_BUG_REPORT_EMAIL)
                 + "?subject=" + Uri.encode(subject)

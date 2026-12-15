@@ -117,7 +117,10 @@ public class SupportDeveloperDialog {
             return insets;
         });
 
-        tvUpiHint.setText(SupportDeveloperManager.DEVELOPER_UPI_ID + "  •  " + SupportDeveloperManager.DEVELOPER_PAYEE_NAME);
+        String upiId = SupportDeveloperManager.getConfiguredUpiId();
+        tvUpiHint.setText(upiId.isEmpty()
+                ? ("Scan UPI QR  •  " + SupportDeveloperManager.DEVELOPER_PAYEE_NAME)
+                : (upiId + "  •  " + SupportDeveloperManager.DEVELOPER_PAYEE_NAME));
 
         ZenMotion.attachSpringPress(btnClose, 0.94f, true);
         ZenMotion.attachSpringPress(btnQuick10, 0.94f, false);

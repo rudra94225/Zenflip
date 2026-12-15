@@ -229,6 +229,11 @@ public class PrefsManager {
         return !key.isEmpty() && key.equals(prefs.getString(KEY_INITIAL_PULL_ACCOUNT, ""));
     }
 
+    public boolean hasCompletedInitialCloudPull(String authUid) {
+        return authUid != null && !authUid.isEmpty()
+                && authUid.equals(prefs.getString(KEY_INITIAL_PULL_ACCOUNT, ""));
+    }
+
     public void markInitialCloudPullComplete(String accountKey) {
         if (accountKey == null || accountKey.isEmpty()) return;
         prefs.edit().putString(KEY_INITIAL_PULL_ACCOUNT, accountKey).apply();

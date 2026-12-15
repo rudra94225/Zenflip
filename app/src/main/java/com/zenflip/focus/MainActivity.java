@@ -1594,7 +1594,7 @@ public class MainActivity extends AppCompatActivity {
 
         long nowEpoch = System.currentTimeMillis() / 1000L;
         String filter = viewModel.getSelectedExamFilter();
-        String myAccountKey = prefs.getAccountKey();
+        String myAuthUid = cloudSync.getCurrentAuthUid();
         String myProfileId = prefs.getOrCreateLocalProfileId();
 
         List<ChallengerEntry> merged = new ArrayList<>();
@@ -1608,7 +1608,7 @@ public class MainActivity extends AppCompatActivity {
 
         for (ChallengerEntry u : realUsers) {
             boolean isSelf = u.isCurrentUser
-                    || (!myAccountKey.isEmpty() && myAccountKey.equals(u.id))
+                    || (!myAuthUid.isEmpty() && myAuthUid.equals(u.id))
                     || (!myProfileId.isEmpty() && myProfileId.equalsIgnoreCase(u.profileId));
             if (isSelf) continue;
             if ("All".equals(filter) || filter.equalsIgnoreCase(u.exam)) {
@@ -1621,7 +1621,7 @@ public class MainActivity extends AppCompatActivity {
         String myExam = prefs.getUserExam();
         String myLabel = prefs.getUserNickname() + " (You)";
         ChallengerEntry localMe = new ChallengerEntry(
-                !myAccountKey.isEmpty() ? myAccountKey : myProfileId,
+                !myAuthUid.isEmpty() ? myAuthUid : myProfileId,
                 myProfileId,
                 myLabel,
                 myExam,
